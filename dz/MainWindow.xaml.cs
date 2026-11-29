@@ -1,166 +1,173 @@
+using System.IO;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
+using Microsoft.Win32;
 
 namespace dz;
 
 public partial class MainWindow : Window
 {
-    private readonly LibraryDbContext _context;
-    private readonly LibraryService _libraryService;
-    private bool _isInitialized;
+    private readonly DirectoryCopier _copier;
+    private CancellationTokenSource? _cancellationTokenSource;
 
     public MainWindow()
     {
         InitializeComponent();
-        _context = new LibraryDbContext();
-        _libraryService = new LibraryService(_context);
+        _copier = new DirectoryCopier();
     }
 
-    private async void Window_Loaded(object sender, RoutedEventArgs e)
+    private void BtnBrowseSource_Click(object sender, RoutedEventArgs e)
     {
-        progressBar.Visibility = Visibility.Visible;
-        txtStatus.Text = "Ініціалізація бази даних...";
+        var dialog = new OpenFolderDialog
+        {
+            Title = "Виберіть вихідну директорію"
+        };
+
+        if (dialog.ShowDialog() == true)
+        {
+            txtSourcePath.Text = dialog.FolderName;
+        }
+    }
+
+    private void BtnBrowseTarget_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog
+        {
+            Title = "Виберіть директорію призначення"
+        };
+
+        if (dialog.ShowDialog() == true)
+        {
+            txtTargetPath.Text = dialog.FolderName;
+        }
+    }
+
+    private async void BtnStart_Click(object sender, RoutedEventArgs e)
+    {
+        string sourceDir = txtSourcePath.Text.Trim();
+        string targetDir = txtTargetPath.Text.Trim();
+
+        if (string.IsNullOrWhiteSpace(sourceDir) || !Directory.Exists(sourceDir))
+        {
+            MessageBox.Show("Будь ласка, вкажіть існуючу вихідну директорію.", "Помилка", MessageBoxButton.OK, MessageBoxImage.Warning);
+            txtSourcePath.Focus();
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(targetDir))
+        {
+            MessageBox.Show("Будь ласка, вкажіть директорію для копіювання.", "Помилка", MessageBoxButton.OK, MessageBoxImage.Warning);
+            txtTargetPath.Focus();
+            return;
+        }
+
+        string fullSource = Path.GetFullPath(sourceDir);
+        string fullTarget = Path.GetFullPath(targetDir);
+
+        if (string.Equals(fullSource, fullTarget, StringComparison.OrdinalIgnoreCase))
+        {
+            MessageBox.Show("Цільова директорія не може збігатися з вихідною.", "Помилка", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        if (fullTarget.StartsWith(fullSource + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+        {
+            MessageBox.Show("Цільова директорія не може знаходитися всередині вихідної директорії.", "Помилка", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        btnStart.IsEnabled = false;
+        btnCancel.IsEnabled = true;
+        btnBrowseSource.IsEnabled = false;
+        btnBrowseTarget.IsEnabled = false;
+        txtSourcePath.IsEnabled = false;
+        txtTargetPath.IsEnabled = false;
+
+        progressBar.Value = 0;
+        txtPercentage.Text = "0%";
+        txtStatus.Text = "Копіювання...";
+
+        AddLog($"Старт копіювання: \"{fullSource}\" -> \"{fullTarget}\"");
+
+        _cancellationTokenSource = new CancellationTokenSource();
+        var cancellationToken = _cancellationTokenSource.Token;
+
+        var progress = new Progress<CopyProgressInfo>(info =>
+        {
+            progressBar.Value = info.Percentage;
+            txtPercentage.Text = $"{info.Percentage:0.#}%";
+            txtCurrentFile.Text = $"Файл: {info.CurrentFileName}";
+            txtFilesCount.Text = $"Файли: {info.CopiedFiles} / {info.TotalFiles}";
+            txtBytesCount.Text = $"Розмір: {FormatBytes(info.CopiedBytes)} / {FormatBytes(info.TotalBytes)}";
+        });
 
         try
         {
-            await _context.InitializeDatabaseAsync();
-
-            txtStatus.Text = "Завантаження списку авторів...";
-            var authors = await _libraryService.GetAuthorsAsync();
-
-            var authorList = new List<Author>
-            {
-                new Author { Id = 0, FirstName = "Всі", LastName = "автори" }
-            };
-            authorList.AddRange(authors);
-
-            cmbAuthors.ItemsSource = authorList;
-            cmbAuthors.SelectedIndex = 0;
-
-            _isInitialized = true;
-            await LoadBooksAsync();
+            await _copier.CopyDirectoryAsync(fullSource, fullTarget, progress, cancellationToken);
+            txtStatus.Text = "Копіювання завершено успішно!";
+            AddLog("Копіювання завершено успішно.");
+            MessageBox.Show("Усі файли успішно скопійовано!", "Успіх", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (OperationCanceledException)
+        {
+            txtStatus.Text = "Копіювання скасовано";
+            AddLog("Копіювання було скасовано користувачем.");
+            MessageBox.Show("Процес копіювання було зупинено користувачем.", "Скасовано", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"Помилка ініціалізації: {ex.Message}", "Помилка", MessageBoxButton.OK, MessageBoxImage.Error);
-            txtStatus.Text = "Помилка завантаження бази даних";
+            txtStatus.Text = "Помилка копіювання";
+            AddLog($"Помилка: {ex.Message}");
+            MessageBox.Show($"Виникла помилка: {ex.Message}", "Помилка", MessageBoxButton.OK, MessageBoxImage.Error);
         }
         finally
         {
-            progressBar.Visibility = Visibility.Collapsed;
+            _cancellationTokenSource?.Dispose();
+            _cancellationTokenSource = null;
+
+            btnStart.IsEnabled = true;
+            btnCancel.IsEnabled = false;
+            btnBrowseSource.IsEnabled = true;
+            btnBrowseTarget.IsEnabled = true;
+            txtSourcePath.IsEnabled = true;
+            txtTargetPath.IsEnabled = true;
         }
     }
 
-    private async Task LoadBooksAsync()
+    private void BtnCancel_Click(object sender, RoutedEventArgs e)
     {
-        if (!_isInitialized)
+        if (_cancellationTokenSource != null && !_cancellationTokenSource.IsCancellationRequested)
         {
-            return;
-        }
-
-        int? authorId = null;
-        if (cmbAuthors.SelectedItem is Author selectedAuthor && selectedAuthor.Id > 0)
-        {
-            authorId = selectedAuthor.Id;
-        }
-
-        string query = txtSearch.Text.Trim();
-
-        if (query.Length > 0 && query.Length < 3)
-        {
-            txtStatus.Text = "Введіть щонайменше 3 символи для пошуку по назві";
-            return;
-        }
-
-        progressBar.Visibility = Visibility.Visible;
-        txtStatus.Text = "Завантаження книг з бази даних...";
-
-        try
-        {
-            var books = await _libraryService.GetBooksAsync(authorId, query);
-            dgBooks.ItemsSource = books;
-            txtCount.Text = $"Знайдено книг: {books.Count}";
-            txtStatus.Text = string.IsNullOrEmpty(query)
-                ? $"Завантажено {books.Count} книг"
-                : $"Знайдено {books.Count} книг за запитом \"{query}\"";
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show($"Помилка завантаження книг: {ex.Message}", "Помилка", MessageBoxButton.OK, MessageBoxImage.Error);
-            txtStatus.Text = "Помилка виконання запиту";
-        }
-        finally
-        {
-            progressBar.Visibility = Visibility.Collapsed;
+            txtStatus.Text = "Скасування операції...";
+            _cancellationTokenSource.Cancel();
         }
     }
 
-    private async void CmbAuthors_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void BtnClearLog_Click(object sender, RoutedEventArgs e)
     {
-        await LoadBooksAsync();
+        lstLog.Items.Clear();
     }
 
-    private async void TxtSearch_TextChanged(object sender, TextChangedEventArgs e)
+    private void AddLog(string message)
     {
-        string query = txtSearch.Text.Trim();
-
-        if (query.Length == 0 || query.Length >= 3)
+        lstLog.Items.Add($"[{DateTime.Now:HH:mm:ss}] {message}");
+        if (lstLog.Items.Count > 0)
         {
-            await LoadBooksAsync();
-        }
-        else
-        {
-            txtStatus.Text = "Для пошуку за назвою потрібно ввести мінімум 3 символи";
+            lstLog.ScrollIntoView(lstLog.Items[^1]);
         }
     }
 
-    private async void BtnSearch_Click(object sender, RoutedEventArgs e)
+    private static string FormatBytes(long bytes)
     {
-        string query = txtSearch.Text.Trim();
+        string[] suffixes = { "Б", "КБ", "МБ", "ГБ", "ТБ" };
+        int index = 0;
+        double size = bytes;
 
-        if (query.Length > 0 && query.Length < 3)
+        while (size >= 1024 && index < suffixes.Length - 1)
         {
-            MessageBox.Show("Пошук виконується за наявності щонайменше 3-х символів.", "Повідомлення", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
+            index++;
+            size /= 1024;
         }
 
-        await LoadBooksAsync();
-    }
-
-    private async void BtnReset_Click(object sender, RoutedEventArgs e)
-    {
-        txtSearch.Text = string.Empty;
-        cmbAuthors.SelectedIndex = 0;
-        await LoadBooksAsync();
-    }
-
-    private void TxtSearch_KeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter)
-        {
-            BtnSearch_Click(sender, e);
-        }
-    }
-
-    private void DgBooks_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (dgBooks.SelectedItem is Book book)
-        {
-            borderDetails.Visibility = Visibility.Visible;
-            txtDetailTitle.Text = book.Title;
-            txtDetailMeta.Text = $"Автор: {book.AuthorName} | Жанр: {book.Genre} | Рік: {book.Year} | Сторінок: {book.Pages}";
-            txtDetailDescription.Text = string.IsNullOrEmpty(book.Description) ? "Опис відсутній" : book.Description;
-        }
-        else
-        {
-            borderDetails.Visibility = Visibility.Collapsed;
-        }
-    }
-
-    protected override void OnClosed(EventArgs e)
-    {
-        base.OnClosed(e);
-        _context.Dispose();
+        return $"{size:0.##} {suffixes[index]}";
     }
 }
