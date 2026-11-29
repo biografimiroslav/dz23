@@ -10,24 +10,24 @@ internal class Program
         Console.OutputEncoding = Encoding.UTF8;
         Console.InputEncoding = Encoding.UTF8;
 
-        using var db = new AirlineDbContext();
+        using var db = new ShopDbContext();
         DbInitializer.Initialize(db);
 
         bool running = true;
         while (running)
         {
             Console.WriteLine("==========================================================");
-            Console.WriteLine("         СИСТЕМА УПРАВЛІННЯ АВІАПЕРЕЛЬОТАМИ (EF CORE)     ");
+            Console.WriteLine("          СИСТЕМА УПРАВЛІННЯ МАГАЗИНОМ (DATA ANNOTATIONS) ");
             Console.WriteLine("==========================================================");
-            Console.WriteLine("1. Переглянути рейси та закріплені літаки (One-to-Many)");
-            Console.WriteLine("2. Переглянути клієнтів та їхні акаунти (One-to-One)");
-            Console.WriteLine("3. Переглянути рейси та зареєстрованих клієнтів (Many-to-Many)");
-            Console.WriteLine("4. Переглянути історію перельотів конкретного клієнта");
-            Console.WriteLine("5. Додати новий літак");
-            Console.WriteLine("6. Зареєструвати нового клієнта з акаунтом");
+            Console.WriteLine("1. Переглянути магазини, міста та країни");
+            Console.WriteLine("2. Переглянути співробітників, їх посади та магазини");
+            Console.WriteLine("3. Переглянути товари та категорії");
+            Console.WriteLine("4. Переглянути асортимент товарів у кожному магазині");
+            Console.WriteLine("5. Додати новий товар");
+            Console.WriteLine("6. Додати новий магазин");
             Console.WriteLine("0. Вихід");
             Console.WriteLine("==========================================================");
-            Console.Write("Оберіть опцію: ");
+            Console.Write("Оберіть дію: ");
 
             string choice = Console.ReadLine()?.Trim() ?? "";
             Console.WriteLine();
@@ -35,22 +35,22 @@ internal class Program
             switch (choice)
             {
                 case "1":
-                    ShowFlightsWithAirplanes(db);
+                    ShowShops(db);
                     break;
                 case "2":
-                    ShowClientsWithAccounts(db);
+                    ShowWorkers(db);
                     break;
                 case "3":
-                    ShowFlightsWithPassengers(db);
+                    ShowProducts(db);
                     break;
                 case "4":
-                    ShowClientFlightHistory(db);
+                    ShowShopAssortment(db);
                     break;
                 case "5":
-                    AddNewAirplane(db);
+                    AddNewProduct(db);
                     break;
                 case "6":
-                    AddNewClient(db);
+                    AddNewShop(db);
                     break;
                 case "0":
                     running = false;
@@ -70,195 +70,185 @@ internal class Program
         }
     }
 
-    private static void ShowFlightsWithAirplanes(AirlineDbContext db)
+    private static void ShowShops(ShopDbContext db)
     {
-        Console.WriteLine("--- Рейси та закріплені літаки (Зв'язок One-to-Many) ---");
-        var flights = db.Flights
-            .Include(f => f.Airplane)
-            .OrderBy(f => f.DepartureTime)
+        Console.WriteLine("--- Список магазинів ---");
+        var shops = db.Shops
+            .Include(s => s.City)
+            .ThenInclude(c => c.Country)
             .ToList();
 
-        foreach (var f in flights)
+        foreach (var s in shops)
         {
-            Console.WriteLine($"Рейс №: {f.FlightNumber}");
-            Console.WriteLine($"  Маршрут: {f.DeparturePlace} -> {f.ArrivalPlace}");
-            Console.WriteLine($"  Виліт:   {f.DepartureTime:yyyy-MM-dd HH:mm}");
-            Console.WriteLine($"  Приліт:  {f.ArrivalTime:yyyy-MM-dd HH:mm}");
-            Console.WriteLine($"  Літак:   {f.Airplane.Model} ({f.Airplane.Type}, Країна: {f.Airplane.Country}, Місць: {f.Airplane.MaxPassengers})");
+            string parking = s.ParkingArea.HasValue ? $"{s.ParkingArea.Value} кв.м" : "немає";
+            Console.WriteLine($"Магазин #{s.Id}: {s.Name}");
+            Console.WriteLine($"  Адреса:    {s.Address}");
+            Console.WriteLine($"  Місто:     {s.City.Name} ({s.City.Country.Name})");
+            Console.WriteLine($"  Паркінг:   {parking}");
             Console.WriteLine(new string('-', 55));
         }
     }
 
-    private static void ShowClientsWithAccounts(AirlineDbContext db)
+    private static void ShowWorkers(ShopDbContext db)
     {
-        Console.WriteLine("--- Клієнти та їхні акаунти (Зв'язок One-to-One) ---");
-        var clients = db.Clients
-            .Include(c => c.Account)
+        Console.WriteLine("--- Працівники магазинів ---");
+        var workers = db.Workers
+            .Include(w => w.Position)
+            .Include(w => w.Shop)
+            .ThenInclude(s => s.City)
             .ToList();
 
-        foreach (var c in clients)
+        foreach (var w in workers)
         {
-            Console.WriteLine($"Клієнт #{c.Id}: {c.FirstName} {c.LastName}");
-            Console.WriteLine($"  Email: {c.Email}");
-            Console.WriteLine($"  Стать: {c.Gender}");
-            if (c.Account != null)
-            {
-                Console.WriteLine($"  Акаунт: Логін = '{c.Account.Login}', Пароль = '{c.Account.Password}'");
-            }
+            Console.WriteLine($"{w.Surname} {w.Name} (#{w.Id})");
+            Console.WriteLine($"  Посада:   {w.Position.Name}");
+            Console.WriteLine($"  Магазин:  {w.Shop.Name} ({w.Shop.City.Name})");
+            Console.WriteLine($"  Зарплата: {w.Salary:N2} грн");
+            Console.WriteLine($"  Email:    {w.Email}");
+            Console.WriteLine($"  Телефон:  {w.PhoneNumber}");
             Console.WriteLine(new string('-', 55));
         }
     }
 
-    private static void ShowFlightsWithPassengers(AirlineDbContext db)
+    private static void ShowProducts(ShopDbContext db)
     {
-        Console.WriteLine("--- Рейси та список клієнтів (Зв'язок Many-to-Many) ---");
-        var flights = db.Flights
-            .Include(f => f.Clients)
+        Console.WriteLine("--- Каталог товарів ---");
+        var products = db.Products
+            .Include(p => p.Category)
             .ToList();
 
-        foreach (var f in flights)
+        foreach (var p in products)
         {
-            Console.WriteLine($"Рейс {f.FlightNumber} ({f.DeparturePlace} -> {f.ArrivalPlace})");
-            Console.WriteLine($"Зареєстровано пасажирів ({f.Clients.Count}):");
+            string catName = p.Category != null ? p.Category.Name : "Без категорії";
+            string stockStr = p.IsInStock ? $"В наявності ({p.Quantity} шт.)" : "Немає в наявності";
+            Console.WriteLine($"Товар #{p.Id}: {p.Name}");
+            Console.WriteLine($"  Категорія: {catName}");
+            Console.WriteLine($"  Ціна:      {p.Price:N2} грн");
+            Console.WriteLine($"  Знижка:    {p.Discount}%");
+            Console.WriteLine($"  Статус:    {stockStr}");
+            Console.WriteLine(new string('-', 55));
+        }
+    }
 
-            if (f.Clients.Count == 0)
+    private static void ShowShopAssortment(ShopDbContext db)
+    {
+        Console.WriteLine("--- Асортимент товарів у магазинах (Many-to-Many) ---");
+        var shops = db.Shops
+            .Include(s => s.City)
+            .Include(s => s.Products)
+            .ThenInclude(p => p.Category)
+            .ToList();
+
+        foreach (var s in shops)
+        {
+            Console.WriteLine($"Магазин: {s.Name} ({s.City.Name})");
+            Console.WriteLine($"Кількість найменувань товарів: {s.Products.Count}");
+
+            if (s.Products.Count == 0)
             {
-                Console.WriteLine("  (наразі пасажирів немає)");
+                Console.WriteLine("  (товари не додано)");
             }
             else
             {
-                foreach (var client in f.Clients)
+                foreach (var p in s.Products)
                 {
-                    Console.WriteLine($"  • {client.FirstName} {client.LastName} ({client.Email})");
+                    Console.WriteLine($"  • {p.Name} - {p.Price:N2} грн ({p.Category?.Name ?? "Різне"})");
                 }
             }
             Console.WriteLine(new string('-', 55));
         }
     }
 
-    private static void ShowClientFlightHistory(AirlineDbContext db)
+    private static void AddNewProduct(ShopDbContext db)
     {
-        Console.WriteLine("--- Історія перельотів клієнта ---");
-        var clients = db.Clients.ToList();
-        foreach (var c in clients)
-        {
-            Console.WriteLine($"[{c.Id}] {c.FirstName} {c.LastName}");
-        }
+        Console.WriteLine("--- Додавання нового товару ---");
+        Console.Write("Введіть назву товару: ");
+        string name = Console.ReadLine()?.Trim() ?? "";
 
-        Console.Write("\nВведіть ID клієнта: ");
-        if (!int.TryParse(Console.ReadLine(), out int clientId))
+        Console.Write("Введіть ціну: ");
+        decimal price = decimal.TryParse(Console.ReadLine(), out decimal pr) ? pr : 0m;
+
+        Console.Write("Введіть знижку (%): ");
+        float discount = float.TryParse(Console.ReadLine(), out float d) ? d : 0f;
+
+        Console.Write("Введіть кількість: ");
+        int quantity = int.TryParse(Console.ReadLine(), out int q) ? q : 0;
+
+        if (string.IsNullOrWhiteSpace(name) || price <= 0)
         {
-            Console.WriteLine("Некоректний ID.");
+            Console.WriteLine("Помилка: назва та коректна ціна є обов'язковими.");
             return;
         }
 
-        var client = db.Clients
-            .Include(c => c.Flights)
-            .ThenInclude(f => f.Airplane)
-            .FirstOrDefault(c => c.Id == clientId);
-
-        if (client == null)
+        var categories = db.Categories.ToList();
+        Console.WriteLine("\nОберіть категорію:");
+        foreach (var c in categories)
         {
-            Console.WriteLine("Клієнта не знайдено.");
-            return;
+            Console.WriteLine($"[{c.Id}] {c.Name}");
         }
+        Console.Write("Введіть ID категорії (або Enter для пропуску): ");
+        string catInput = Console.ReadLine()?.Trim() ?? "";
+        int? categoryId = int.TryParse(catInput, out int cid) ? cid : null;
 
-        Console.WriteLine($"\nПерельоти клієнта {client.FirstName} {client.LastName}:");
-        if (client.Flights.Count == 0)
+        var product = new Product
         {
-            Console.WriteLine("Клієнт ще не має заброньованих рейсів.");
-            return;
-        }
-
-        foreach (var fl in client.Flights)
-        {
-            Console.WriteLine($"  - Рейс {fl.FlightNumber}: {fl.DeparturePlace} -> {fl.ArrivalPlace} на літаку {fl.Airplane.Model} ({fl.DepartureTime:dd.MM.yyyy HH:mm})");
-        }
-    }
-
-    private static void AddNewAirplane(AirlineDbContext db)
-    {
-        Console.WriteLine("--- Додавання нового літака ---");
-        Console.Write("Введіть модель (наприклад, Airbus A350): ");
-        string model = Console.ReadLine()?.Trim() ?? "";
-
-        Console.Write("Введіть тип (наприклад, Далекомагістральний): ");
-        string type = Console.ReadLine()?.Trim() ?? "";
-
-        Console.Write("Введіть максимальну кількість пасажирів: ");
-        int maxPass = int.TryParse(Console.ReadLine(), out int m) ? m : 150;
-
-        Console.Write("Введіть країну виробника: ");
-        string country = Console.ReadLine()?.Trim() ?? "";
-
-        if (string.IsNullOrWhiteSpace(model))
-        {
-            Console.WriteLine("Помилка: модель не може бути порожньою.");
-            return;
-        }
-
-        var plane = new Airplane
-        {
-            Model = model,
-            Type = type,
-            MaxPassengers = maxPass,
-            Country = country
+            Name = name,
+            Price = price,
+            Discount = discount,
+            Quantity = quantity,
+            IsInStock = quantity > 0,
+            CategoryId = categoryId
         };
 
-        db.Airplanes.Add(plane);
+        db.Products.Add(product);
         db.SaveChanges();
-        Console.WriteLine($"\nЛітак '{model}' успішно додано до бази даних з ID {plane.Id}!");
+
+        Console.WriteLine($"\nТовар '{name}' успішно додано з ID #{product.Id}!");
     }
 
-    private static void AddNewClient(AirlineDbContext db)
+    private static void AddNewShop(ShopDbContext db)
     {
-        Console.WriteLine("--- Реєстрація нового клієнта з акаунтом ---");
-        Console.Write("Введіть ім'я: ");
-        string firstName = Console.ReadLine()?.Trim() ?? "";
+        Console.WriteLine("--- Додавання нового магазину ---");
+        Console.Write("Введіть назву магазину: ");
+        string name = Console.ReadLine()?.Trim() ?? "";
 
-        Console.Write("Введіть прізвище: ");
-        string lastName = Console.ReadLine()?.Trim() ?? "";
+        Console.Write("Введіть адресу: ");
+        string address = Console.ReadLine()?.Trim() ?? "";
 
-        Console.Write("Введіть пошту: ");
-        string email = Console.ReadLine()?.Trim() ?? "";
+        Console.Write("Площа паркінгу (кв.м, необов'язково): ");
+        string parkStr = Console.ReadLine()?.Trim() ?? "";
+        int? parkingArea = int.TryParse(parkStr, out int pa) ? pa : null;
 
-        Console.Write("Введіть стать: ");
-        string gender = Console.ReadLine()?.Trim() ?? "";
-
-        Console.Write("Введіть бажаний логін для акаунта: ");
-        string login = Console.ReadLine()?.Trim() ?? "";
-
-        Console.Write("Введіть пароль для акаунта: ");
-        string password = Console.ReadLine()?.Trim() ?? "";
-
-        if (string.IsNullOrWhiteSpace(firstName) || string.IsNullOrWhiteSpace(login))
+        var cities = db.Cities.Include(c => c.Country).ToList();
+        Console.WriteLine("\nОберіть місто:");
+        foreach (var c in cities)
         {
-            Console.WriteLine("Помилка: ім'я та логін є обов'язковими.");
+            Console.WriteLine($"[{c.Id}] {c.Name} ({c.Country.Name})");
+        }
+        Console.Write("Введіть ID міста: ");
+        if (!int.TryParse(Console.ReadLine(), out int cityId) || !cities.Any(c => c.Id == cityId))
+        {
+            Console.WriteLine("Невірний ID міста.");
             return;
         }
 
-        if (db.Accounts.Any(a => a.Login.ToLower() == login.ToLower()))
+        if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(address))
         {
-            Console.WriteLine($"Помилка: акаунт з логіном '{login}' вже існує!");
+            Console.WriteLine("Помилка: назва та адреса обов'язкові.");
             return;
         }
 
-        var client = new Client
+        var shop = new Shop
         {
-            FirstName = firstName,
-            LastName = lastName,
-            Email = email,
-            Gender = gender,
-            Account = new Account
-            {
-                Login = login,
-                Password = password
-            }
+            Name = name,
+            Address = address,
+            CityId = cityId,
+            ParkingArea = parkingArea
         };
 
-        db.Clients.Add(client);
+        db.Shops.Add(shop);
         db.SaveChanges();
 
-        Console.WriteLine($"\nКлієнта '{firstName} {lastName}' та його акаунт успішно створено!");
+        Console.WriteLine($"\nМагазин '{name}' успішно додано з ID #{shop.Id}!");
     }
 }
