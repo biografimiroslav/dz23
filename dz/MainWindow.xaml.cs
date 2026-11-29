@@ -1,103 +1,166 @@
-using System.Collections.ObjectModel;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 
 namespace dz;
 
 public partial class MainWindow : Window
 {
-    private readonly FactorialService _factorialService;
-    private readonly ObservableCollection<FactorialResult> _results;
-    private int _testClickCount;
-    private int _runningTasksCount;
+    private readonly LibraryDbContext _context;
+    private readonly LibraryService _libraryService;
+    private bool _isInitialized;
 
     public MainWindow()
     {
         InitializeComponent();
-        _factorialService = new FactorialService();
-        _results = new ObservableCollection<FactorialResult>();
-        lstResults.ItemsSource = _results;
+        _context = new LibraryDbContext();
+        _libraryService = new LibraryService(_context);
     }
 
-    private async void BtnCalculate_Click(object sender, RoutedEventArgs e)
+    private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
-        string input = txtNumber.Text.Trim();
-
-        if (!int.TryParse(input, out int number))
-        {
-            MessageBox.Show("Будь ласка, введіть коректне ціле число.", "Помилка введення", MessageBoxButton.OK, MessageBoxImage.Warning);
-            txtNumber.Focus();
-            return;
-        }
-
-        if (number < 0)
-        {
-            MessageBox.Show("Факторіал визначений лише для невід'ємних чисел (n >= 0).", "Помилка введення", MessageBoxButton.OK, MessageBoxImage.Warning);
-            txtNumber.Focus();
-            return;
-        }
-
-        if (number > 5000)
-        {
-            MessageBox.Show("Для безпеки обчислень максимальне дозволене число — 5000.", "Попередження", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-
-        int delay = (int)sliderDelay.Value;
-
-        _runningTasksCount++;
         progressBar.Visibility = Visibility.Visible;
-        txtStatus.Text = $"Обчислюється {number}! (активних завдань: {_runningTasksCount})...";
+        txtStatus.Text = "Ініціалізація бази даних...";
 
         try
         {
-            FactorialResult result = await _factorialService.CalculateFactorialAsync(number, delay);
-            _results.Insert(0, result);
-            txtCount.Text = $"Всього записів: {_results.Count}";
-            txtStatus.Text = $"Успішно обчислено {number}! за {result.ElapsedMilliseconds} мс";
+            await _context.InitializeDatabaseAsync();
+
+            txtStatus.Text = "Завантаження списку авторів...";
+            var authors = await _libraryService.GetAuthorsAsync();
+
+            var authorList = new List<Author>
+            {
+                new Author { Id = 0, FirstName = "Всі", LastName = "автори" }
+            };
+            authorList.AddRange(authors);
+
+            cmbAuthors.ItemsSource = authorList;
+            cmbAuthors.SelectedIndex = 0;
+
+            _isInitialized = true;
+            await LoadBooksAsync();
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"Помилка при обчисленні: {ex.Message}", "Помилка", MessageBoxButton.OK, MessageBoxImage.Error);
-            txtStatus.Text = "Помилка під час обчислення";
+            MessageBox.Show($"Помилка ініціалізації: {ex.Message}", "Помилка", MessageBoxButton.OK, MessageBoxImage.Error);
+            txtStatus.Text = "Помилка завантаження бази даних";
         }
         finally
         {
-            _runningTasksCount--;
-            if (_runningTasksCount <= 0)
-            {
-                _runningTasksCount = 0;
-                progressBar.Visibility = Visibility.Collapsed;
-            }
+            progressBar.Visibility = Visibility.Collapsed;
         }
     }
 
-    private void BtnTestUi_Click(object sender, RoutedEventArgs e)
+    private async Task LoadBooksAsync()
     {
-        _testClickCount++;
-        btnTestUi.Content = $"Перевірка UI (кліків: {_testClickCount})";
-    }
-
-    private void BtnClear_Click(object sender, RoutedEventArgs e)
-    {
-        _results.Clear();
-        txtCount.Text = "Всього записів: 0";
-        txtStatus.Text = "Список очищено";
-    }
-
-    private void SliderDelay_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        if (txtDelayLabel != null)
+        if (!_isInitialized)
         {
-            txtDelayLabel.Text = $"{(int)e.NewValue} мс";
+            return;
+        }
+
+        int? authorId = null;
+        if (cmbAuthors.SelectedItem is Author selectedAuthor && selectedAuthor.Id > 0)
+        {
+            authorId = selectedAuthor.Id;
+        }
+
+        string query = txtSearch.Text.Trim();
+
+        if (query.Length > 0 && query.Length < 3)
+        {
+            txtStatus.Text = "Введіть щонайменше 3 символи для пошуку по назві";
+            return;
+        }
+
+        progressBar.Visibility = Visibility.Visible;
+        txtStatus.Text = "Завантаження книг з бази даних...";
+
+        try
+        {
+            var books = await _libraryService.GetBooksAsync(authorId, query);
+            dgBooks.ItemsSource = books;
+            txtCount.Text = $"Знайдено книг: {books.Count}";
+            txtStatus.Text = string.IsNullOrEmpty(query)
+                ? $"Завантажено {books.Count} книг"
+                : $"Знайдено {books.Count} книг за запитом \"{query}\"";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Помилка завантаження книг: {ex.Message}", "Помилка", MessageBoxButton.OK, MessageBoxImage.Error);
+            txtStatus.Text = "Помилка виконання запиту";
+        }
+        finally
+        {
+            progressBar.Visibility = Visibility.Collapsed;
         }
     }
 
-    private void TxtNumber_KeyDown(object sender, KeyEventArgs e)
+    private async void CmbAuthors_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        await LoadBooksAsync();
+    }
+
+    private async void TxtSearch_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        string query = txtSearch.Text.Trim();
+
+        if (query.Length == 0 || query.Length >= 3)
+        {
+            await LoadBooksAsync();
+        }
+        else
+        {
+            txtStatus.Text = "Для пошуку за назвою потрібно ввести мінімум 3 символи";
+        }
+    }
+
+    private async void BtnSearch_Click(object sender, RoutedEventArgs e)
+    {
+        string query = txtSearch.Text.Trim();
+
+        if (query.Length > 0 && query.Length < 3)
+        {
+            MessageBox.Show("Пошук виконується за наявності щонайменше 3-х символів.", "Повідомлення", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        await LoadBooksAsync();
+    }
+
+    private async void BtnReset_Click(object sender, RoutedEventArgs e)
+    {
+        txtSearch.Text = string.Empty;
+        cmbAuthors.SelectedIndex = 0;
+        await LoadBooksAsync();
+    }
+
+    private void TxtSearch_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter)
         {
-            BtnCalculate_Click(sender, e);
+            BtnSearch_Click(sender, e);
         }
+    }
+
+    private void DgBooks_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (dgBooks.SelectedItem is Book book)
+        {
+            borderDetails.Visibility = Visibility.Visible;
+            txtDetailTitle.Text = book.Title;
+            txtDetailMeta.Text = $"Автор: {book.AuthorName} | Жанр: {book.Genre} | Рік: {book.Year} | Сторінок: {book.Pages}";
+            txtDetailDescription.Text = string.IsNullOrEmpty(book.Description) ? "Опис відсутній" : book.Description;
+        }
+        else
+        {
+            borderDetails.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        base.OnClosed(e);
+        _context.Dispose();
     }
 }
