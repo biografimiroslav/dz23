@@ -6,6 +6,7 @@
 *.suo
 *.userosscache
 *.sln.docstates
+*.db
 
 ## OS files
 .DS_Store
