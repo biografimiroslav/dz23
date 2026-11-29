@@ -1,162 +1,302 @@
-using System.Diagnostics;
+using System.ComponentModel;
+using System.Numerics;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Threading;
 
 namespace dz;
 
 public partial class MainWindow : Window
 {
-    private readonly DispatcherTimer _timer;
+    private Thread? _primeThread;
+    private volatile bool _isPrimeRunning;
+    private readonly ManualResetEventSlim _primePauseEvent = new(true);
+    private int _primeCount;
+
+    private Thread? _fibThread;
+    private volatile bool _isFibRunning;
+    private readonly ManualResetEventSlim _fibPauseEvent = new(true);
+    private int _fibCount;
 
     public MainWindow()
     {
         InitializeComponent();
-
-        _timer = new DispatcherTimer();
-        _timer.Tick += (s, e) => RefreshProcesses();
-        _timer.Interval = TimeSpan.FromSeconds(2);
-        _timer.Start();
-
-        Loaded += (s, e) => RefreshProcesses();
+        Closing += OnWindowClosing;
     }
 
-    private void RefreshProcesses()
+    private void OnStartPrimeClick(object sender, RoutedEventArgs e)
     {
-        int? selectedId = (GridProcesses.SelectedItem as ProcessItem)?.Id;
-
-        var processList = new List<ProcessItem>();
-        var processes = Process.GetProcesses();
-
-        foreach (var p in processes)
+        if (_isPrimeRunning)
         {
-            try
-            {
-                processList.Add(ProcessItem.FromProcess(p));
-            }
-            catch
-            {
-            }
-        }
-
-        processList = processList.OrderBy(p => p.Name).ToList();
-
-        GridProcesses.ItemsSource = processList;
-
-        if (selectedId.HasValue)
-        {
-            var item = processList.FirstOrDefault(p => p.Id == selectedId.Value);
-            if (item != null)
-            {
-                GridProcesses.SelectedItem = item;
-            }
-        }
-
-        TxtStatusInfo.Text = $"Всього процесів: {processList.Count} | Останнє оновлення: {DateTime.Now:HH:mm:ss}";
-    }
-
-    private void OnIntervalChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (CmbInterval.SelectedItem is ComboBoxItem item && int.TryParse(item.Tag?.ToString(), out int seconds))
-        {
-            if (seconds > 0)
-            {
-                _timer.Interval = TimeSpan.FromSeconds(seconds);
-                if (!_timer.IsEnabled)
-                {
-                    _timer.Start();
-                }
-            }
-            else
-            {
-                _timer.Stop();
-            }
-        }
-    }
-
-    private void OnRefreshClick(object sender, RoutedEventArgs e)
-    {
-        RefreshProcesses();
-    }
-
-    private void OnKillClick(object sender, RoutedEventArgs e)
-    {
-        if (GridProcesses.SelectedItem is not ProcessItem selected)
-        {
-            MessageBox.Show("Будь ласка, оберіть процес зі списку.", "Повідомлення", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
-        var result = MessageBox.Show(
-            $"Ви дійсно бажаєте завершити процес '{selected.Name}' (PID: {selected.Id})?",
-            "Підтвердження завершення",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Warning);
-
-        if (result == MessageBoxResult.Yes)
+        long from = 2;
+        if (!string.IsNullOrWhiteSpace(TxtPrimeFrom.Text) && long.TryParse(TxtPrimeFrom.Text.Trim(), out long parsedFrom))
         {
-            try
+            from = Math.Max(2, parsedFrom);
+        }
+
+        long? to = null;
+        if (!string.IsNullOrWhiteSpace(TxtPrimeTo.Text) && long.TryParse(TxtPrimeTo.Text.Trim(), out long parsedTo))
+        {
+            to = parsedTo;
+        }
+
+        int delay = 100;
+        if (int.TryParse(TxtPrimeDelay.Text.Trim(), out int parsedDelay))
+        {
+            delay = Math.Max(0, parsedDelay);
+        }
+
+        _isPrimeRunning = true;
+        _primePauseEvent.Set();
+        BtnStartPrime.IsEnabled = false;
+        BtnPausePrime.IsEnabled = true;
+        BtnStopPrime.IsEnabled = true;
+        BtnPausePrime.Content = "Пауза";
+        TxtPrimeStatus.Text = $"Статус: Працює | Згенеровано: {_primeCount}";
+
+        _primeThread = new Thread(() => RunPrimeGenerator(from, to, delay))
+        {
+            IsBackground = true
+        };
+        _primeThread.Start();
+    }
+
+    private void RunPrimeGenerator(long from, long? to, int delay)
+    {
+        long current = from;
+
+        while (_isPrimeRunning)
+        {
+            _primePauseEvent.Wait();
+
+            if (!_isPrimeRunning)
             {
-                var p = Process.GetProcessById(selected.Id);
-                p.Kill();
-                MessageBox.Show($"Процес '{selected.Name}' успішно завершено.", "Успіх", MessageBoxButton.OK, MessageBoxImage.Information);
-                RefreshProcesses();
+                break;
             }
-            catch (Exception ex)
+
+            if (to.HasValue && current > to.Value)
             {
-                MessageBox.Show($"Не вдалося завершити процес: {ex.Message}", "Помилка", MessageBoxButton.OK, MessageBoxImage.Error);
+                break;
+            }
+
+            if (IsPrime(current))
+            {
+                long primeFound = current;
+                Dispatcher.Invoke(() =>
+                {
+                    _primeCount++;
+                    ListPrimes.Items.Add($"[{_primeCount}] {primeFound}");
+                    ListPrimes.ScrollIntoView(ListPrimes.Items[^1]);
+                    TxtPrimeStatus.Text = $"Статус: Працює | Згенеровано: {_primeCount}";
+                });
+            }
+
+            current++;
+
+            if (delay > 0)
+            {
+                Thread.Sleep(delay);
             }
         }
-    }
 
-    private void OnShowDetailClick(object sender, RoutedEventArgs e)
-    {
-        ShowSelectedDetail();
-    }
-
-    private void OnGridDoubleClick(object sender, MouseButtonEventArgs e)
-    {
-        ShowSelectedDetail();
-    }
-
-    private void ShowSelectedDetail()
-    {
-        if (GridProcesses.SelectedItem is ProcessItem selected)
+        Dispatcher.Invoke(() =>
         {
-            var detailWindow = new ProcessDetailWindow(selected)
+            _isPrimeRunning = false;
+            BtnStartPrime.IsEnabled = true;
+            BtnPausePrime.IsEnabled = false;
+            BtnStopPrime.IsEnabled = false;
+            BtnPausePrime.Content = "Пауза";
+            TxtPrimeStatus.Text = $"Статус: Завершено | Згенеровано: {_primeCount}";
+        });
+    }
+
+    private static bool IsPrime(long n)
+    {
+        if (n <= 1) return false;
+        if (n <= 3) return true;
+        if (n % 2 == 0 || n % 3 == 0) return false;
+
+        for (long i = 5; i * i <= n; i += 6)
+        {
+            if (n % i == 0 || n % (i + 2) == 0)
             {
-                Owner = this
-            };
-            detailWindow.ShowDialog();
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private void OnPausePrimeClick(object sender, RoutedEventArgs e)
+    {
+        if (!_isPrimeRunning) return;
+
+        if (_primePauseEvent.IsSet)
+        {
+            _primePauseEvent.Reset();
+            BtnPausePrime.Content = "Продовжити";
+            TxtPrimeStatus.Text = $"Статус: Призупинено | Згенеровано: {_primeCount}";
         }
         else
         {
-            MessageBox.Show("Оберіть процес для перегляду деталей.", "Повідомлення", MessageBoxButton.OK, MessageBoxImage.Information);
+            _primePauseEvent.Set();
+            BtnPausePrime.Content = "Пауза";
+            TxtPrimeStatus.Text = $"Статус: Працює | Згенеровано: {_primeCount}";
         }
     }
 
-    private void OnGoClick(object sender, RoutedEventArgs e)
+    private void OnStopPrimeClick(object sender, RoutedEventArgs e)
     {
-        string path = TxtProcessPath.Text.Trim();
-        if (string.IsNullOrWhiteSpace(path))
+        _isPrimeRunning = false;
+        _primePauseEvent.Set();
+    }
+
+    private void OnClearPrimeClick(object sender, RoutedEventArgs e)
+    {
+        ListPrimes.Items.Clear();
+        _primeCount = 0;
+        TxtPrimeStatus.Text = $"Статус: {(_isPrimeRunning ? "Працює" : "Зупинено")} | Згенеровано: 0";
+    }
+
+    private void OnStartFibClick(object sender, RoutedEventArgs e)
+    {
+        if (_isFibRunning)
         {
-            MessageBox.Show("Введіть назву або шлях до файлу програми.", "Помилка", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
-        try
+        BigInteger? limit = null;
+        if (!string.IsNullOrWhiteSpace(TxtFibLimit.Text) && BigInteger.TryParse(TxtFibLimit.Text.Trim(), out BigInteger parsedLimit))
         {
-            var startInfo = new ProcessStartInfo(path)
+            limit = parsedLimit;
+        }
+
+        int delay = 100;
+        if (int.TryParse(TxtFibDelay.Text.Trim(), out int parsedDelay))
+        {
+            delay = Math.Max(0, parsedDelay);
+        }
+
+        _isFibRunning = true;
+        _fibPauseEvent.Set();
+        BtnStartFib.IsEnabled = false;
+        BtnPauseFib.IsEnabled = true;
+        BtnStopFib.IsEnabled = true;
+        BtnPauseFib.Content = "Пауза";
+        TxtFibStatus.Text = $"Статус: Працює | Згенеровано: {_fibCount}";
+
+        _fibThread = new Thread(() => RunFibonacciGenerator(limit, delay))
+        {
+            IsBackground = true
+        };
+        _fibThread.Start();
+    }
+
+    private void RunFibonacciGenerator(BigInteger? limit, int delay)
+    {
+        BigInteger a = 0;
+        BigInteger b = 1;
+
+        while (_isFibRunning)
+        {
+            _fibPauseEvent.Wait();
+
+            if (!_isFibRunning)
             {
-                UseShellExecute = true
-            };
-            Process.Start(startInfo);
-            RefreshProcesses();
+                break;
+            }
+
+            if (limit.HasValue && a > limit.Value)
+            {
+                break;
+            }
+
+            BigInteger current = a;
+            Dispatcher.Invoke(() =>
+            {
+                _fibCount++;
+                ListFibonacci.Items.Add($"[{_fibCount}] {current}");
+                ListFibonacci.ScrollIntoView(ListFibonacci.Items[^1]);
+                TxtFibStatus.Text = $"Статус: Працює | Згенеровано: {_fibCount}";
+            });
+
+            BigInteger next = a + b;
+            a = b;
+            b = next;
+
+            if (delay > 0)
+            {
+                Thread.Sleep(delay);
+            }
         }
-        catch (Exception ex)
+
+        Dispatcher.Invoke(() =>
         {
-            MessageBox.Show($"Не вдалося запустити процес '{path}':\n{ex.Message}", "Помилка запуску", MessageBoxButton.OK, MessageBoxImage.Error);
+            _isFibRunning = false;
+            BtnStartFib.IsEnabled = true;
+            BtnPauseFib.IsEnabled = false;
+            BtnStopFib.IsEnabled = false;
+            BtnPauseFib.Content = "Пауза";
+            TxtFibStatus.Text = $"Статус: Завершено | Згенеровано: {_fibCount}";
+        });
+    }
+
+    private void OnPauseFibClick(object sender, RoutedEventArgs e)
+    {
+        if (!_isFibRunning) return;
+
+        if (_fibPauseEvent.IsSet)
+        {
+            _fibPauseEvent.Reset();
+            BtnPauseFib.Content = "Продовжити";
+            TxtFibStatus.Text = $"Статус: Призупинено | Згенеровано: {_fibCount}";
         }
+        else
+        {
+            _fibPauseEvent.Set();
+            BtnPauseFib.Content = "Пауза";
+            TxtFibStatus.Text = $"Статус: Працює | Згенеровано: {_fibCount}";
+        }
+    }
+
+    private void OnStopFibClick(object sender, RoutedEventArgs e)
+    {
+        _isFibRunning = false;
+        _fibPauseEvent.Set();
+    }
+
+    private void OnClearFibClick(object sender, RoutedEventArgs e)
+    {
+        ListFibonacci.Items.Clear();
+        _fibCount = 0;
+        TxtFibStatus.Text = $"Статус: {(_isFibRunning ? "Працює" : "Зупинено")} | Згенеровано: 0";
+    }
+
+    private void OnStartAllClick(object sender, RoutedEventArgs e)
+    {
+        OnStartPrimeClick(sender, e);
+        OnStartFibClick(sender, e);
+    }
+
+    private void OnStopAllClick(object sender, RoutedEventArgs e)
+    {
+        OnStopPrimeClick(sender, e);
+        OnStopFibClick(sender, e);
+    }
+
+    private void OnClearAllClick(object sender, RoutedEventArgs e)
+    {
+        OnClearPrimeClick(sender, e);
+        OnClearFibClick(sender, e);
+    }
+
+    private void OnWindowClosing(object? sender, CancelEventArgs e)
+    {
+        _isPrimeRunning = false;
+        _primePauseEvent.Set();
+
+        _isFibRunning = false;
+        _fibPauseEvent.Set();
     }
 }
