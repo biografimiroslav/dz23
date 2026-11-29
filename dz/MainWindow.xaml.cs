@@ -1,7 +1,5 @@
 using System.Collections.ObjectModel;
-using System.ComponentModel;
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -9,145 +7,215 @@ namespace dz;
 
 public partial class MainWindow : Window
 {
-    private readonly ChatNetworkService _chatService;
-    private readonly ObservableCollection<ChatMessage> _messages;
-    private string _currentNickname = string.Empty;
+    private readonly TcpClientService _tcpService;
+    private readonly ObservableCollection<RegionResult> _history;
 
     public MainWindow()
     {
         InitializeComponent();
-        _chatService = new ChatNetworkService();
-        _messages = new ObservableCollection<ChatMessage>();
-        lstMessages.ItemsSource = _messages;
-
-        _chatService.MessageReceived += OnMessageReceived;
+        _tcpService = new TcpClientService();
+        _history = new ObservableCollection<RegionResult>();
+        dgResults.ItemsSource = _history;
     }
 
-    private async void BtnJoinChat_Click(object sender, RoutedEventArgs e)
+    private async void BtnCheckConnection_Click(object sender, RoutedEventArgs e)
     {
-        string nickname = txtNickname.Text.Trim();
-
-        if (string.IsNullOrWhiteSpace(nickname))
+        string ip = txtServerIp.Text.Trim();
+        if (!int.TryParse(txtServerPort.Text.Trim(), out int port))
         {
-            txtNicknameError.Visibility = Visibility.Visible;
-            txtNickname.BorderBrush = Brushes.Red;
-            txtNickname.Focus();
+            MessageBox.Show("Некоректний номер порту сервера.", "Помилка", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
-        txtNicknameError.Visibility = Visibility.Collapsed;
-        txtNickname.BorderBrush = new SolidColorBrush(Color.FromRgb(203, 213, 225));
-        _currentNickname = nickname;
+        btnCheckConnection.IsEnabled = false;
+        txtConnectionStatus.Text = "Перевірка...";
 
-        txtUserHeader.Text = _currentNickname;
-        txtAvatarLetter.Text = _currentNickname.Length > 0 ? _currentNickname[0].ToString().ToUpper() : "U";
+        bool isConnected = await _tcpService.CheckConnectionAsync(ip, port);
 
-        _messages.Clear();
+        if (isConnected)
+        {
+            statusIndicator.Fill = new SolidColorBrush(Color.FromRgb(16, 185, 129));
+            txtConnectionStatus.Text = "Сервер: Підключено";
+            txtConnectionStatus.Foreground = new SolidColorBrush(Color.FromRgb(16, 185, 129));
+        }
+        else
+        {
+            statusIndicator.Fill = new SolidColorBrush(Color.FromRgb(239, 68, 68));
+            txtConnectionStatus.Text = "Сервер: Недоступний";
+            txtConnectionStatus.Foreground = new SolidColorBrush(Color.FromRgb(239, 68, 68));
+            MessageBox.Show("Не вдалося встановити з'єднання з TCP сервером.\nПереконайтеся, що консольний сервер запущено.", "Помилка підключення", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+
+        btnCheckConnection.IsEnabled = true;
+    }
+
+    private async void BtnSendQuery_Click(object sender, RoutedEventArgs e)
+    {
+        string query = txtQuery.Text.Trim();
+
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            MessageBox.Show("Будь ласка, введіть пошуковий запит.", "Помилка", MessageBoxButton.OK, MessageBoxImage.Warning);
+            txtQuery.Focus();
+            return;
+        }
+
+        string ip = txtServerIp.Text.Trim();
+        if (!int.TryParse(txtServerPort.Text.Trim(), out int port))
+        {
+            MessageBox.Show("Некоректний порт сервера.", "Помилка", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        string command = rbByCode.IsChecked == true
+            ? $"CODE:{query}"
+            : $"REGION:{query}";
+
+        btnSendQuery.IsEnabled = false;
+        resultCard.Visibility = Visibility.Collapsed;
+        txtErrorNotice.Visibility = Visibility.Collapsed;
 
         try
         {
-            await _chatService.StartAsync(_currentNickname);
+            string response = await _tcpService.SendCommandAsync(ip, port, command);
+            statusIndicator.Fill = new SolidColorBrush(Color.FromRgb(16, 185, 129));
+            txtConnectionStatus.Text = "Сервер: Підключено";
+            txtConnectionStatus.Foreground = new SolidColorBrush(Color.FromRgb(16, 185, 129));
 
-            loginPanel.Visibility = Visibility.Collapsed;
-            chatPanel.Visibility = Visibility.Visible;
-            txtMessageInput.Focus();
+            ProcessResponse(query, response);
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"Не вдалося приєднатися до чату: {ex.Message}", "Помилка мережі", MessageBoxButton.OK, MessageBoxImage.Error);
+            statusIndicator.Fill = new SolidColorBrush(Color.FromRgb(239, 68, 68));
+            txtConnectionStatus.Text = "Сервер: Помилка";
+            txtConnectionStatus.Foreground = new SolidColorBrush(Color.FromRgb(239, 68, 68));
+
+            txtErrorNotice.Text = $"Помилка підключення: {ex.Message}";
+            txtErrorNotice.Visibility = Visibility.Visible;
+            MessageBox.Show($"Не вдалося зв'язатися з сервером:\n{ex.Message}\n\nЗапустіть Server.exe перед виконанням запитів.", "Помилка TCP", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            btnSendQuery.IsEnabled = true;
         }
     }
 
-    private async void BtnSendMessage_Click(object sender, RoutedEventArgs e)
+    private void ProcessResponse(string query, string response)
     {
-        string text = txtMessageInput.Text.Trim();
-
-        if (string.IsNullOrWhiteSpace(text))
+        if (response.StartsWith("FOUND:", StringComparison.OrdinalIgnoreCase))
         {
-            txtMessageWarning.Visibility = Visibility.Visible;
-            txtMessageInput.BorderBrush = Brushes.Red;
-            txtMessageInput.Focus();
+            string data = response.Substring(6);
+            var parts = data.Split('|');
+
+            if (parts.Length >= 3)
+            {
+                string code = parts[0];
+                string region = parts[1];
+                string center = parts[2];
+
+                txtResultRegion.Text = region;
+                txtResultCenter.Text = $"Адміністративний центр: {center}";
+                txtResultCode.Text = code;
+                resultCard.Visibility = Visibility.Visible;
+
+                var resultItem = new RegionResult
+                {
+                    Code = code,
+                    Region = region,
+                    Center = center,
+                    Query = query
+                };
+                _history.Insert(0, resultItem);
+            }
+        }
+        else if (response.StartsWith("LIST:", StringComparison.OrdinalIgnoreCase))
+        {
+            string data = response.Substring(5);
+            var entries = data.Split(';');
+
+            var listCodes = new List<string>();
+            string firstRegion = string.Empty;
+            string firstCenter = string.Empty;
+
+            foreach (var entry in entries)
+            {
+                var parts = entry.Split('|');
+                if (parts.Length >= 3)
+                {
+                    string code = parts[0];
+                    string region = parts[1];
+                    string center = parts[2];
+
+                    listCodes.Add(code);
+                    if (string.IsNullOrEmpty(firstRegion))
+                    {
+                        firstRegion = region;
+                        firstCenter = center;
+                    }
+
+                    _history.Insert(0, new RegionResult
+                    {
+                        Code = code,
+                        Region = region,
+                        Center = center,
+                        Query = query
+                    });
+                }
+            }
+
+            if (listCodes.Count > 0)
+            {
+                txtResultRegion.Text = firstRegion;
+                txtResultCenter.Text = $"Центр: {firstCenter}";
+                txtResultCode.Text = string.Join(", ", listCodes);
+                resultCard.Visibility = Visibility.Visible;
+            }
+        }
+        else if (response.StartsWith("NOT_FOUND:", StringComparison.OrdinalIgnoreCase))
+        {
+            string message = response.Substring(10);
+            txtErrorNotice.Text = message;
+            txtErrorNotice.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            txtErrorNotice.Text = response;
+            txtErrorNotice.Visibility = Visibility.Visible;
+        }
+    }
+
+    private async void BtnFetchAll_Click(object sender, RoutedEventArgs e)
+    {
+        string ip = txtServerIp.Text.Trim();
+        if (!int.TryParse(txtServerPort.Text.Trim(), out int port))
+        {
+            MessageBox.Show("Некоректний порт сервера.", "Помилка", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
-        txtMessageWarning.Visibility = Visibility.Collapsed;
-        txtMessageInput.BorderBrush = new SolidColorBrush(Color.FromRgb(203, 213, 225));
-        txtMessageInput.Clear();
+        btnFetchAll.IsEnabled = false;
 
         try
         {
-            await _chatService.SendUserMessageAsync(text);
+            string response = await _tcpService.SendCommandAsync(ip, port, "ALL");
+            _history.Clear();
+            ProcessResponse("Весь список", response);
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"Помилка відправки: {ex.Message}", "Помилка", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show($"Помилка: {ex.Message}", "Помилка TCP", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            btnFetchAll.IsEnabled = true;
         }
     }
 
-    private async void BtnLeaveChat_Click(object sender, RoutedEventArgs e)
-    {
-        var result = MessageBox.Show("Ви дійсно бажаєте вийти з чату?", "Підтвердження виходу", MessageBoxButton.YesNo, MessageBoxImage.Question);
-
-        if (result != MessageBoxResult.Yes)
-        {
-            return;
-        }
-
-        await _chatService.StopAsync();
-
-        chatPanel.Visibility = Visibility.Collapsed;
-        loginPanel.Visibility = Visibility.Visible;
-        txtMessageWarning.Visibility = Visibility.Collapsed;
-        txtMessageInput.Clear();
-        _messages.Clear();
-        txtNickname.Focus();
-    }
-
-    private void OnMessageReceived(ChatMessage message)
-    {
-        Dispatcher.Invoke(() =>
-        {
-            _messages.Add(message);
-            messagesScrollViewer.ScrollToEnd();
-        });
-    }
-
-    private void TxtNickname_KeyDown(object sender, KeyEventArgs e)
+    private void TxtQuery_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter)
         {
-            BtnJoinChat_Click(sender, e);
+            BtnSendQuery_Click(sender, e);
         }
-    }
-
-    private void TxtNickname_TextChanged(object sender, TextChangedEventArgs e)
-    {
-        if (!string.IsNullOrWhiteSpace(txtNickname.Text))
-        {
-            txtNicknameError.Visibility = Visibility.Collapsed;
-            txtNickname.BorderBrush = new SolidColorBrush(Color.FromRgb(203, 213, 225));
-        }
-    }
-
-    private void TxtMessageInput_KeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter)
-        {
-            BtnSendMessage_Click(sender, e);
-        }
-    }
-
-    private void TxtMessageInput_TextChanged(object sender, TextChangedEventArgs e)
-    {
-        if (!string.IsNullOrWhiteSpace(txtMessageInput.Text))
-        {
-            txtMessageWarning.Visibility = Visibility.Collapsed;
-            txtMessageInput.BorderBrush = new SolidColorBrush(Color.FromRgb(203, 213, 225));
-        }
-    }
-
-    private async void Window_Closing(object sender, CancelEventArgs e)
-    {
-        await _chatService.StopAsync();
     }
 }
