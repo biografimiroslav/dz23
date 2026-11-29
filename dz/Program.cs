@@ -1,32 +1,46 @@
 using System.Text;
 using Microsoft.EntityFrameworkCore;
+using Bookstore.Data;
 
 namespace dz;
 
 internal class Program
 {
+    private static User? _currentUser;
+
     static void Main(string[] args)
     {
         Console.OutputEncoding = Encoding.UTF8;
         Console.InputEncoding = Encoding.UTF8;
 
-        using var db = new GamesDbContext();
+        using var db = new BookstoreDbContext();
         DbInitializer.Initialize(db);
+
+        if (!Login(db))
+        {
+            Console.WriteLine("Не вдалося увійти в систему. Роботу завершено.");
+            return;
+        }
 
         bool running = true;
         while (running)
         {
             Console.WriteLine("==========================================================");
-            Console.WriteLine("          СИСТЕМА ОБЛІКУ ІГОР ТА СТУДІЙ (EF CORE MIGRATIONS)");
+            Console.WriteLine($"      ІНФОРМАЦІЙНА СИСТЕМА «КНИГАРНЯ» | Користувач: {_currentUser!.FullName}");
             Console.WriteLine("==========================================================");
-            Console.WriteLine("1. Показати список ігор та їх студій");
-            Console.WriteLine("2. Показати студії, їх країни та філії у містах");
-            Console.WriteLine("3. Додати нову студію (з перевіркою на існування)");
-            Console.WriteLine("4. Редагувати дані існуючої студії");
-            Console.WriteLine("5. Видалити студію (пошук за назвою з підтвердженням)");
-            Console.WriteLine("6. Додати нову філію студії");
-            Console.WriteLine("7. Додати нову гру");
-            Console.WriteLine("0. Вихід");
+            Console.WriteLine("1.  Каталог книг (асортимент, залишки, акційні ціни)");
+            Console.WriteLine("2.  Пошук книг (за назвою, автором або жанром)");
+            Console.WriteLine("3.  Додати нову книгу");
+            Console.WriteLine("4.  Редагувати параметри книги");
+            Console.WriteLine("5.  Видалити книгу");
+            Console.WriteLine("6.  Продати книгу (оформлення продажу)");
+            Console.WriteLine("7.  Списати книгу (брак, пошкодження тощо)");
+            Console.WriteLine("8.  Внести книгу в акцію / керування акціями");
+            Console.WriteLine("9.  Відкласти книгу для покупця");
+            Console.WriteLine("10. Переглянути відкладені книги");
+            Console.WriteLine("11. Список новинок");
+            Console.WriteLine("12. Статистика популярності (книги, автори, жанри)");
+            Console.WriteLine("0.  Вихід");
             Console.WriteLine("==========================================================");
             Console.Write("Оберіть дію: ");
 
@@ -36,29 +50,44 @@ internal class Program
             switch (choice)
             {
                 case "1":
-                    ShowGames(db);
+                    ShowAllBooks(db);
                     break;
                 case "2":
-                    ShowStudiosAndBranches(db);
+                    SearchBooks(db);
                     break;
                 case "3":
-                    AddNewStudio(db);
+                    AddNewBook(db);
                     break;
                 case "4":
-                    EditStudio(db);
+                    EditBook(db);
                     break;
                 case "5":
-                    DeleteStudioByName(db);
+                    DeleteBook(db);
                     break;
                 case "6":
-                    AddNewBranch(db);
+                    SellBook(db);
                     break;
                 case "7":
-                    AddNewGame(db);
+                    WriteOffBook(db);
+                    break;
+                case "8":
+                    ManagePromotions(db);
+                    break;
+                case "9":
+                    ReserveBook(db);
+                    break;
+                case "10":
+                    ShowReservedBooks(db);
+                    break;
+                case "11":
+                    ShowNewArrivals(db);
+                    break;
+                case "12":
+                    ShowPopularityStatistics(db);
                     break;
                 case "0":
                     running = false;
-                    Console.WriteLine("Завершення роботи програми.");
+                    Console.WriteLine("Завершення роботи. До побачення!");
                     break;
                 default:
                     Console.WriteLine("Невірний вибір. Спробуйте ще раз.");
@@ -74,317 +103,649 @@ internal class Program
         }
     }
 
-    private static void ShowGames(GamesDbContext db)
+    private static bool Login(BookstoreDbContext db)
     {
-        Console.WriteLine("--- Каталог комп'ютерних ігор ---");
-        var games = db.Games
-            .Include(g => g.Studio)
-            .ThenInclude(s => s.Country)
-            .OrderBy(g => g.Title)
+        Console.WriteLine("==========================================================");
+        Console.WriteLine("                   АВТОРИЗАЦІЯ В СИСТЕМІ                  ");
+        Console.WriteLine("==========================================================");
+        Console.WriteLine("Тестові акаунти: admin / admin123 або cashier / cashier123");
+        Console.WriteLine("----------------------------------------------------------");
+
+        for (int attempts = 3; attempts > 0; attempts--)
+        {
+            Console.Write("Логін: ");
+            string username = Console.ReadLine()?.Trim() ?? "";
+
+            Console.Write("Пароль: ");
+            string password = Console.ReadLine()?.Trim() ?? "";
+
+            var user = db.Users.FirstOrDefault(u => u.Username.ToLower() == username.ToLower() && u.Password == password);
+            if (user != null)
+            {
+                _currentUser = user;
+                Console.WriteLine($"\nУспішний вхід! Вітаємо, {user.FullName} ({user.Role})!\n");
+                try { Console.Clear(); } catch { }
+                return true;
+            }
+
+            Console.WriteLine($"\nНевірний логін або пароль. Залишилось спроб: {attempts - 1}\n");
+        }
+
+        return false;
+    }
+
+    private static void ShowAllBooks(BookstoreDbContext db)
+    {
+        Console.WriteLine("--- Поточний асортимент книг у книгарні ---");
+        var books = db.Books
+            .Include(b => b.Author)
+            .Include(b => b.Publisher)
+            .Include(b => b.Genre)
+            .Include(b => b.PreviousBook)
+            .Include(b => b.Promotion)
+            .OrderBy(b => b.Id)
             .ToList();
 
-        foreach (var g in games)
+        if (books.Count == 0)
         {
-            Console.WriteLine($"Гра: \"{g.Title}\" ({g.ReleaseYear})");
-            Console.WriteLine($"  Жанр:     {g.Genre}");
-            Console.WriteLine($"  Режим:    {g.GameMode}");
-            Console.WriteLine($"  Студія:   {g.Studio.Name} ({g.Studio.Country.Name})");
-            Console.WriteLine(new string('-', 55));
-        }
-    }
-
-    private static void ShowStudiosAndBranches(GamesDbContext db)
-    {
-        Console.WriteLine("--- Ігрові студії, країни та філії у містах ---");
-        var studios = db.Studios
-            .Include(s => s.Country)
-            .Include(s => s.Branches)
-            .ThenInclude(b => b.City)
-            .Include(s => s.Games)
-            .ToList();
-
-        foreach (var s in studios)
-        {
-            Console.WriteLine($"Студія: {s.Name}");
-            Console.WriteLine($"  Країна штаб-квартири: {s.Country.Name}");
-            Console.WriteLine($"  Рік заснування:       {s.FoundationYear}");
-            Console.WriteLine($"  Кількість випущених ігор: {s.Games.Count}");
-            Console.WriteLine($"  Філії у містах ({s.Branches.Count}):");
-
-            if (s.Branches.Count == 0)
-            {
-                Console.WriteLine("    (відомостей про додаткові філії немає)");
-            }
-            else
-            {
-                foreach (var b in s.Branches)
-                {
-                    Console.WriteLine($"    • Місто: {b.City.Name} | Адреса: {b.Address}");
-                }
-            }
-            Console.WriteLine(new string('-', 55));
-        }
-    }
-
-    private static void AddNewStudio(GamesDbContext db)
-    {
-        Console.WriteLine("--- Додавання нової студії ---");
-        Console.Write("Введіть назву студії: ");
-        string name = Console.ReadLine()?.Trim() ?? "";
-
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            Console.WriteLine("Назва студії не може бути порожньою.");
+            Console.WriteLine("Каталог книг порожній.");
             return;
         }
 
-        bool exists = db.Studios.Any(s => s.Name.ToLower() == name.ToLower());
-        if (exists)
+        foreach (var b in books)
         {
-            Console.WriteLine($"\nУвага: студія з назвою '{name}' вже існує в базі даних!");
+            PrintBookDetails(b);
+        }
+    }
+
+    private static void PrintBookDetails(Book b)
+    {
+        string sequelInfo = b.PreviousBook != null ? $"Частина-продовження до: \"{b.PreviousBook.Title}\"" : "Окреме видання / 1-ша частина";
+        string promoInfo = b.Promotion != null ? $"В акції: \"{b.Promotion.Name}\" (-{b.Promotion.DiscountPercent}%)" : "Без акції";
+        decimal price = b.CurrentPrice;
+        string priceInfo = b.Promotion != null ? $"{price:N2} грн (Стара ціна: {b.SalePrice:N2} грн)" : $"{b.SalePrice:N2} грн";
+
+        Console.WriteLine($"ID [{b.Id}] \"{b.Title}\" ({b.PublishYear} р.)");
+        Console.WriteLine($"  Автор:         {b.Author.FullName}");
+        Console.WriteLine($"  Видавництво:   {b.Publisher.Name}");
+        Console.WriteLine($"  Жанр:          {b.Genre.Name}");
+        Console.WriteLine($"  Сторінок:      {b.PagesCount}");
+        Console.WriteLine($"  Собівартість:  {b.CostPrice:N2} грн");
+        Console.WriteLine($"  Ціна продажу:  {priceInfo}");
+        Console.WriteLine($"  В наявності:   {b.Quantity} прим.");
+        Console.WriteLine($"  Статус серії:  {sequelInfo}");
+        Console.WriteLine($"  Акція:         {promoInfo}");
+        Console.WriteLine(new string('-', 60));
+    }
+
+    private static void SearchBooks(BookstoreDbContext db)
+    {
+        Console.WriteLine("--- Пошук книг ---");
+        Console.WriteLine("1. Пошук за назвою");
+        Console.WriteLine("2. Пошук за автором");
+        Console.WriteLine("3. Пошук за жанром");
+        Console.Write("Оберіть критерій пошуку: ");
+        string subChoice = Console.ReadLine()?.Trim() ?? "";
+
+        Console.Write("Введіть пошуковий запит: ");
+        string query = Console.ReadLine()?.Trim().ToLower() ?? "";
+
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            Console.WriteLine("Пошуковий запит не може бути порожнім.");
             return;
         }
 
-        Console.Write("Введіть рік заснування: ");
-        int year = int.TryParse(Console.ReadLine(), out int y) ? y : DateTime.Now.Year;
+        var q = db.Books
+            .Include(b => b.Author)
+            .Include(b => b.Publisher)
+            .Include(b => b.Genre)
+            .Include(b => b.PreviousBook)
+            .Include(b => b.Promotion)
+            .AsQueryable();
 
-        var countries = db.Countries.ToList();
-        Console.WriteLine("\nОберіть країну студії:");
-        foreach (var c in countries)
+        List<Book> results = subChoice switch
         {
-            Console.WriteLine($"[{c.Id}] {c.Name}");
-        }
-        Console.Write("Введіть ID країни (або введіть 0 для створення нової): ");
-        int countryId = int.TryParse(Console.ReadLine(), out int cid) ? cid : 0;
-
-        Country? country = null;
-        if (countryId == 0 || !countries.Any(c => c.Id == countryId))
-        {
-            Console.Write("Введіть назву нової країни: ");
-            string newCountryName = Console.ReadLine()?.Trim() ?? "";
-            if (string.IsNullOrWhiteSpace(newCountryName))
-            {
-                Console.WriteLine("Назва країни обов'язкова.");
-                return;
-            }
-            country = new Country { Name = newCountryName };
-            db.Countries.Add(country);
-            db.SaveChanges();
-        }
-        else
-        {
-            country = db.Countries.First(c => c.Id == countryId);
-        }
-
-        var studio = new Studio
-        {
-            Name = name,
-            FoundationYear = year,
-            Country = country
+            "1" => q.Where(b => b.Title.ToLower().Contains(query)).ToList(),
+            "2" => q.Where(b => b.Author.FullName.ToLower().Contains(query)).ToList(),
+            "3" => q.Where(b => b.Genre.Name.ToLower().Contains(query)).ToList(),
+            _ => new List<Book>()
         };
 
-        db.Studios.Add(studio);
-        db.SaveChanges();
-
-        Console.WriteLine($"\nСтудію '{name}' успішно додано до бази даних з ID {studio.Id}!");
-    }
-
-    private static void EditStudio(GamesDbContext db)
-    {
-        Console.WriteLine("--- Редагування даних існуючої студії ---");
-        var studios = db.Studios.Include(s => s.Country).ToList();
-        foreach (var s in studios)
+        Console.WriteLine($"\nЗнайдено книг: {results.Count}\n");
+        foreach (var b in results)
         {
-            Console.WriteLine($"[{s.Id}] {s.Name} ({s.Country.Name}, {s.FoundationYear})");
-        }
-
-        Console.Write("\nВведіть ID студії для редагування: ");
-        if (!int.TryParse(Console.ReadLine(), out int studioId))
-        {
-            Console.WriteLine("Невірний ID.");
-            return;
-        }
-
-        var studio = db.Studios.Include(s => s.Country).FirstOrDefault(s => s.Id == studioId);
-        if (studio == null)
-        {
-            Console.WriteLine("Студію з таким ID не знайдено.");
-            return;
-        }
-
-        Console.WriteLine($"\nРедагування студії '{studio.Name}'. Натисніть Enter, щоб залишити без змін.");
-
-        Console.Write($"Нова назва [{studio.Name}]: ");
-        string newName = Console.ReadLine()?.Trim() ?? "";
-        if (!string.IsNullOrWhiteSpace(newName) && newName != studio.Name)
-        {
-            bool duplicate = db.Studios.Any(s => s.Id != studio.Id && s.Name.ToLower() == newName.ToLower());
-            if (duplicate)
-            {
-                Console.WriteLine($"Помилка: студія з назвою '{newName}' вже зареєстрована!");
-                return;
-            }
-            studio.Name = newName;
-        }
-
-        Console.Write($"Новий рік заснування [{studio.FoundationYear}]: ");
-        string yearInput = Console.ReadLine()?.Trim() ?? "";
-        if (int.TryParse(yearInput, out int newYear) && newYear > 1950 && newYear <= DateTime.Now.Year)
-        {
-            studio.FoundationYear = newYear;
-        }
-
-        Console.WriteLine($"Поточна країна: {studio.Country.Name}");
-        Console.Write("Бажаєте змінити країну? (т/н): ");
-        string changeCountry = Console.ReadLine()?.Trim().ToLower() ?? "";
-        if (changeCountry == "т" || changeCountry == "так" || changeCountry == "y")
-        {
-            var countries = db.Countries.ToList();
-            Console.WriteLine("Список країн:");
-            foreach (var c in countries)
-            {
-                Console.WriteLine($"[{c.Id}] {c.Name}");
-            }
-            Console.Write("Введіть ID країни: ");
-            if (int.TryParse(Console.ReadLine(), out int newCid) && countries.Any(c => c.Id == newCid))
-            {
-                studio.CountryId = newCid;
-            }
-        }
-
-        db.SaveChanges();
-        Console.WriteLine($"\nДані студії '{studio.Name}' успішно оновлено!");
-    }
-
-    private static void DeleteStudioByName(GamesDbContext db)
-    {
-        Console.WriteLine("--- Видалення студії за назвою ---");
-        Console.Write("Введіть назву студії для видалення: ");
-        string name = Console.ReadLine()?.Trim() ?? "";
-
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            Console.WriteLine("Назва не може бути порожньою.");
-            return;
-        }
-
-        var studio = db.Studios
-            .Include(s => s.Games)
-            .Include(s => s.Branches)
-            .FirstOrDefault(s => s.Name.ToLower() == name.ToLower());
-
-        if (studio == null)
-        {
-            Console.WriteLine($"Студію з назвою '{name}' не знайдено.");
-            return;
-        }
-
-        Console.WriteLine($"\nЗнайдено студію: '{studio.Name}' (ігор: {studio.Games.Count}, філій: {studio.Branches.Count}).");
-        Console.Write($"Ви дійсно бажаєте видалити студію '{studio.Name}' та всі пов'язані дані? (т/н): ");
-        string answer = Console.ReadLine()?.Trim().ToLower() ?? "";
-
-        if (answer == "т" || answer == "так" || answer == "y" || answer == "yes")
-        {
-            db.Studios.Remove(studio);
-            db.SaveChanges();
-            Console.WriteLine($"\nСтудію '{studio.Name}' успішно видалено!");
-        }
-        else
-        {
-            Console.WriteLine("\nВидалення скасовано користувачем.");
+            PrintBookDetails(b);
         }
     }
 
-    private static void AddNewBranch(GamesDbContext db)
+    private static void AddNewBook(BookstoreDbContext db)
     {
-        Console.WriteLine("--- Додавання нової філії для студії ---");
-        var studios = db.Studios.ToList();
-        Console.WriteLine("Оберіть студію:");
-        foreach (var s in studios)
-        {
-            Console.WriteLine($"[{s.Id}] {s.Name}");
-        }
-        Console.Write("Введіть ID студії: ");
-        if (!int.TryParse(Console.ReadLine(), out int sId) || !studios.Any(s => s.Id == sId))
-        {
-            Console.WriteLine("Невірний ID студії.");
-            return;
-        }
-
-        var cities = db.Cities.Include(c => c.Country).ToList();
-        Console.WriteLine("\nОберіть місто:");
-        foreach (var c in cities)
-        {
-            Console.WriteLine($"[{c.Id}] {c.Name} ({c.Country.Name})");
-        }
-        Console.Write("Введіть ID міста: ");
-        if (!int.TryParse(Console.ReadLine(), out int cId) || !cities.Any(c => c.Id == cId))
-        {
-            Console.WriteLine("Невірний ID міста.");
-            return;
-        }
-
-        Console.Write("Введіть адресу філії: ");
-        string address = Console.ReadLine()?.Trim() ?? "";
-        if (string.IsNullOrWhiteSpace(address))
-        {
-            Console.WriteLine("Адреса обов'язкова.");
-            return;
-        }
-
-        var branch = new StudioBranch
-        {
-            StudioId = sId,
-            CityId = cId,
-            Address = address
-        };
-
-        db.StudioBranches.Add(branch);
-        db.SaveChanges();
-
-        Console.WriteLine("\nФілію успішно додано!");
-    }
-
-    private static void AddNewGame(GamesDbContext db)
-    {
-        Console.WriteLine("--- Додавання нової гри ---");
-        Console.Write("Введіть назву гри: ");
+        Console.WriteLine("--- Додавання нової книги ---");
+        Console.Write("Назва книги: ");
         string title = Console.ReadLine()?.Trim() ?? "";
-
-        Console.Write("Введіть жанр: ");
-        string genre = Console.ReadLine()?.Trim() ?? "";
-
-        Console.Write("Введіть рік виходу: ");
-        int year = int.TryParse(Console.ReadLine(), out int y) ? y : DateTime.Now.Year;
-
-        Console.Write("Введіть режим гри (Single-player / Multiplayer): ");
-        string mode = Console.ReadLine()?.Trim() ?? "Single-player";
-
-        var studios = db.Studios.ToList();
-        Console.WriteLine("\nОберіть студію-розробника:");
-        foreach (var s in studios)
+        if (string.IsNullOrWhiteSpace(title))
         {
-            Console.WriteLine($"[{s.Id}] {s.Name}");
-        }
-        Console.Write("Введіть ID студії: ");
-        if (!int.TryParse(Console.ReadLine(), out int sId) || !studios.Any(s => s.Id == sId))
-        {
-            Console.WriteLine("Невірний ID студії.");
+            Console.WriteLine("Помилка: назва книги є обов'язковою!");
             return;
         }
 
-        var game = new Game
+        var author = GetOrCreateAuthor(db);
+        var publisher = GetOrCreatePublisher(db);
+        var genre = GetOrCreateGenre(db);
+
+        Console.Write("Кількість сторінок: ");
+        int pages = int.TryParse(Console.ReadLine(), out int p) ? p : 200;
+
+        Console.Write("Рік видання: ");
+        int year = int.TryParse(Console.ReadLine(), out int y) ? y : DateTime.Now.Year;
+
+        Console.Write("Собівартість (грн): ");
+        decimal cost = decimal.TryParse(Console.ReadLine(), out decimal c) ? c : 150m;
+
+        Console.Write("Ціна продажу (грн): ");
+        decimal price = decimal.TryParse(Console.ReadLine(), out decimal pr) ? pr : 250m;
+
+        Console.Write("Кількість примірників: ");
+        int qty = int.TryParse(Console.ReadLine(), out int q) ? q : 10;
+
+        Console.Write("Чи є ця книга продовженням іншої книги? (т/н): ");
+        string isSequel = Console.ReadLine()?.Trim().ToLower() ?? "";
+        int? previousBookId = null;
+
+        if (isSequel == "т" || isSequel == "так" || isSequel == "y")
+        {
+            var existingBooks = db.Books.ToList();
+            Console.WriteLine("Оберіть книгу, продовженням якої вона є:");
+            foreach (var eb in existingBooks)
+            {
+                Console.WriteLine($"[{eb.Id}] {eb.Title}");
+            }
+            Console.Write("Введіть ID попередньої книги: ");
+            if (int.TryParse(Console.ReadLine(), out int pId) && existingBooks.Any(b => b.Id == pId))
+            {
+                previousBookId = pId;
+            }
+        }
+
+        var book = new Book
         {
             Title = title,
-            Genre = genre,
-            ReleaseYear = year,
-            GameMode = mode,
-            StudioId = sId
+            AuthorId = author.Id,
+            PublisherId = publisher.Id,
+            GenreId = genre.Id,
+            PagesCount = pages,
+            PublishYear = year,
+            CostPrice = cost,
+            SalePrice = price,
+            Quantity = qty,
+            PreviousBookId = previousBookId
         };
 
-        db.Games.Add(game);
+        db.Books.Add(book);
         db.SaveChanges();
 
-        Console.WriteLine($"\nГру \"{title}\" успішно додано!");
+        Console.WriteLine($"\nКнигу \"{title}\" успішно додано до асортименту (ID #{book.Id})!");
+    }
+
+    private static Author GetOrCreateAuthor(BookstoreDbContext db)
+    {
+        var authors = db.Authors.ToList();
+        Console.WriteLine("\nОберіть автора:");
+        foreach (var a in authors)
+        {
+            Console.WriteLine($"[{a.Id}] {a.FullName}");
+        }
+        Console.Write("Введіть ID автора або 0 для створення нового: ");
+        if (int.TryParse(Console.ReadLine(), out int aid) && authors.FirstOrDefault(a => a.Id == aid) is Author existing)
+        {
+            return existing;
+        }
+
+        Console.Write("Введіть ПІБ нового автора: ");
+        string name = Console.ReadLine()?.Trim() ?? "Невідомий автор";
+        var author = new Author { FullName = name };
+        db.Authors.Add(author);
+        db.SaveChanges();
+        return author;
+    }
+
+    private static Publisher GetOrCreatePublisher(BookstoreDbContext db)
+    {
+        var pubs = db.Publishers.ToList();
+        Console.WriteLine("\nОберіть видавництво:");
+        foreach (var p in pubs)
+        {
+            Console.WriteLine($"[{p.Id}] {p.Name}");
+        }
+        Console.Write("Введіть ID видавництва або 0 для нового: ");
+        if (int.TryParse(Console.ReadLine(), out int pid) && pubs.FirstOrDefault(p => p.Id == pid) is Publisher existing)
+        {
+            return existing;
+        }
+
+        Console.Write("Введіть назву нового видавництва: ");
+        string name = Console.ReadLine()?.Trim() ?? "Самовидав";
+        var pub = new Publisher { Name = name };
+        db.Publishers.Add(pub);
+        db.SaveChanges();
+        return pub;
+    }
+
+    private static Genre GetOrCreateGenre(BookstoreDbContext db)
+    {
+        var genres = db.Genres.ToList();
+        Console.WriteLine("\nОберіть жанр:");
+        foreach (var g in genres)
+        {
+            Console.WriteLine($"[{g.Id}] {g.Name}");
+        }
+        Console.Write("Введіть ID жанру або 0 для нового: ");
+        if (int.TryParse(Console.ReadLine(), out int gid) && genres.FirstOrDefault(g => g.Id == gid) is Genre existing)
+        {
+            return existing;
+        }
+
+        Console.Write("Введіть назву нового жанру: ");
+        string name = Console.ReadLine()?.Trim() ?? "Різне";
+        var genre = new Genre { Name = name };
+        db.Genres.Add(genre);
+        db.SaveChanges();
+        return genre;
+    }
+
+    private static void EditBook(BookstoreDbContext db)
+    {
+        Console.WriteLine("--- Редагування книги ---");
+        var book = SelectBook(db);
+        if (book == null) return;
+
+        Console.WriteLine($"Редагування: \"{book.Title}\". Натисніть Enter, щоб залишити без змін.");
+
+        Console.Write($"Нова назва [{book.Title}]: ");
+        string title = Console.ReadLine()?.Trim() ?? "";
+        if (!string.IsNullOrWhiteSpace(title)) book.Title = title;
+
+        Console.Write($"Кількість сторінок [{book.PagesCount}]: ");
+        string pagesStr = Console.ReadLine()?.Trim() ?? "";
+        if (int.TryParse(pagesStr, out int p)) book.PagesCount = p;
+
+        Console.Write($"Рік видання [{book.PublishYear}]: ");
+        string yearStr = Console.ReadLine()?.Trim() ?? "";
+        if (int.TryParse(yearStr, out int y)) book.PublishYear = y;
+
+        Console.Write($"Собівартість [{book.CostPrice}]: ");
+        string costStr = Console.ReadLine()?.Trim() ?? "";
+        if (decimal.TryParse(costStr, out decimal c)) book.CostPrice = c;
+
+        Console.Write($"Ціна продажу [{book.SalePrice}]: ");
+        string priceStr = Console.ReadLine()?.Trim() ?? "";
+        if (decimal.TryParse(priceStr, out decimal pr)) book.SalePrice = pr;
+
+        Console.Write($"Кількість на складі [{book.Quantity}]: ");
+        string qtyStr = Console.ReadLine()?.Trim() ?? "";
+        if (int.TryParse(qtyStr, out int q)) book.Quantity = q;
+
+        db.SaveChanges();
+        Console.WriteLine($"\nДані книги \"{book.Title}\" успішно оновлено!");
+    }
+
+    private static void DeleteBook(BookstoreDbContext db)
+    {
+        Console.WriteLine("--- Видалення книги ---");
+        var book = SelectBook(db);
+        if (book == null) return;
+
+        Console.Write($"Ви дійсно бажаєте видалити книгу \"{book.Title}\"? (т/н): ");
+        string ans = Console.ReadLine()?.Trim().ToLower() ?? "";
+        if (ans == "т" || ans == "так" || ans == "y")
+        {
+            db.Books.Remove(book);
+            db.SaveChanges();
+            Console.WriteLine($"\nКнигу \"{book.Title}\" успішно видалено!");
+        }
+        else
+        {
+            Console.WriteLine("Видалення скасовано.");
+        }
+    }
+
+    private static void SellBook(BookstoreDbContext db)
+    {
+        Console.WriteLine("--- Продаж книги ---");
+        var book = SelectBook(db);
+        if (book == null) return;
+
+        if (book.Quantity <= 0)
+        {
+            Console.WriteLine("На жаль, даної книги немає в наявності на складі.");
+            return;
+        }
+
+        decimal actualUnitPrice = book.CurrentPrice;
+        Console.WriteLine($"Доступно на складі: {book.Quantity} прим. Поточна ціна: {actualUnitPrice:N2} грн");
+        Console.Write("Введіть кількість для продажу: ");
+        if (!int.TryParse(Console.ReadLine(), out int count) || count <= 0)
+        {
+            Console.WriteLine("Некоректна кількість.");
+            return;
+        }
+
+        if (count > book.Quantity)
+        {
+            Console.WriteLine($"Неможливо продати {count} примірників. В наявності лише {book.Quantity}.");
+            return;
+        }
+
+        decimal total = actualUnitPrice * count;
+        book.Quantity -= count;
+
+        var sale = new Sale
+        {
+            BookId = book.Id,
+            Quantity = count,
+            UnitPrice = actualUnitPrice,
+            TotalAmount = total,
+            SaleDate = DateTime.Now
+        };
+
+        db.Sales.Add(sale);
+        db.SaveChanges();
+
+        Console.WriteLine($"\nУспішно продано {count} прим. книги \"{book.Title}\" на суму {total:N2} грн!");
+    }
+
+    private static void WriteOffBook(BookstoreDbContext db)
+    {
+        Console.WriteLine("--- Списання книг ---");
+        var book = SelectBook(db);
+        if (book == null) return;
+
+        if (book.Quantity <= 0)
+        {
+            Console.WriteLine("На складі немає примірників цієї книги для списання.");
+            return;
+        }
+
+        Console.WriteLine($"Доступно на складі: {book.Quantity} прим.");
+        Console.Write("Введіть кількість для списання: ");
+        if (!int.TryParse(Console.ReadLine(), out int count) || count <= 0 || count > book.Quantity)
+        {
+            Console.WriteLine("Некоректна кількість.");
+            return;
+        }
+
+        Console.Write("Вкажіть причину списання (наприклад: виробничий брак, пошкодження): ");
+        string reason = Console.ReadLine()?.Trim() ?? "Пошкодження";
+
+        book.Quantity -= count;
+        var writeOff = new WriteOff
+        {
+            BookId = book.Id,
+            Quantity = count,
+            Reason = reason,
+            Date = DateTime.Now
+        };
+
+        db.WriteOffs.Add(writeOff);
+        db.SaveChanges();
+
+        Console.WriteLine($"\nУспішно списано {count} прим. книги \"{book.Title}\". Причина: {reason}.");
+    }
+
+    private static void ManagePromotions(BookstoreDbContext db)
+    {
+        Console.WriteLine("--- Внесення книг в акції / Керування акціями ---");
+        Console.WriteLine("1. Переглянути активні акції");
+        Console.WriteLine("2. Створити нову акцію");
+        Console.WriteLine("3. Додати книгу до акції");
+        Console.WriteLine("4. Вилучити книгу з акції");
+        Console.Write("Оберіть дію: ");
+        string opt = Console.ReadLine()?.Trim() ?? "";
+
+        if (opt == "1")
+        {
+            var promos = db.Promotions.Include(p => p.Books).ToList();
+            foreach (var p in promos)
+            {
+                Console.WriteLine($"Акція #{p.Id}: \"{p.Name}\" (Знижка: {p.DiscountPercent}%)");
+                Console.WriteLine($"  Діє з {p.StartDate:yyyy-MM-dd} по {p.EndDate:yyyy-MM-dd}");
+                Console.WriteLine($"  Книг в акції: {p.Books.Count}");
+                foreach (var bk in p.Books)
+                {
+                    Console.WriteLine($"    • \"{bk.Title}\"");
+                }
+                Console.WriteLine(new string('-', 55));
+            }
+        }
+        else if (opt == "2")
+        {
+            Console.Write("Назва нової акції: ");
+            string name = Console.ReadLine()?.Trim() ?? "";
+            Console.Write("Відсоток знижки (%): ");
+            decimal discount = decimal.TryParse(Console.ReadLine(), out decimal d) ? d : 10m;
+            Console.Write("Тривалість акції в днях: ");
+            int days = int.TryParse(Console.ReadLine(), out int dy) ? dy : 14;
+
+            var promo = new Promotion
+            {
+                Name = name,
+                DiscountPercent = discount,
+                StartDate = DateTime.Now,
+                EndDate = DateTime.Now.AddDays(days)
+            };
+            db.Promotions.Add(promo);
+            db.SaveChanges();
+            Console.WriteLine($"\nАкцію \"{name}\" створено з ID #{promo.Id}!");
+        }
+        else if (opt == "3")
+        {
+            var book = SelectBook(db);
+            if (book == null) return;
+
+            var promos = db.Promotions.ToList();
+            Console.WriteLine("Оберіть акцію:");
+            foreach (var p in promos)
+            {
+                Console.WriteLine($"[{p.Id}] {p.Name} (-{p.DiscountPercent}%)");
+            }
+            Console.Write("Введіть ID акції: ");
+            if (int.TryParse(Console.ReadLine(), out int pId) && promos.Any(p => p.Id == pId))
+            {
+                book.PromotionId = pId;
+                db.SaveChanges();
+                Console.WriteLine($"\nКнигу \"{book.Title}\" успішно додано до акції!");
+            }
+        }
+        else if (opt == "4")
+        {
+            var book = SelectBook(db);
+            if (book == null) return;
+
+            book.PromotionId = null;
+            db.SaveChanges();
+            Console.WriteLine($"\nКнигу \"{book.Title}\" вилучено з акції.");
+        }
+    }
+
+    private static void ReserveBook(BookstoreDbContext db)
+    {
+        Console.WriteLine("--- Відкласти книгу для покупця ---");
+        var book = SelectBook(db);
+        if (book == null) return;
+
+        if (book.Quantity <= 0)
+        {
+            Console.WriteLine("Немає вільних примірників на складі.");
+            return;
+        }
+
+        Console.Write("Ім'я покупця: ");
+        string name = Console.ReadLine()?.Trim() ?? "";
+
+        Console.Write("Телефон покупця: ");
+        string phone = Console.ReadLine()?.Trim() ?? "";
+
+        Console.Write($"Кількість примірників (в наявності {book.Quantity}): ");
+        int count = int.TryParse(Console.ReadLine(), out int cnt) && cnt > 0 && cnt <= book.Quantity ? cnt : 1;
+
+        book.Quantity -= count;
+        var res = new ReservedBook
+        {
+            BookId = book.Id,
+            CustomerName = name,
+            CustomerPhone = phone,
+            Quantity = count,
+            ReservedDate = DateTime.Now,
+            IsClaimed = false
+        };
+
+        db.ReservedBooks.Add(res);
+        db.SaveChanges();
+
+        Console.WriteLine($"\nКнигу \"{book.Title}\" ({count} шт.) успішно відкладено для {name} ({phone})!");
+    }
+
+    private static void ShowReservedBooks(BookstoreDbContext db)
+    {
+        Console.WriteLine("--- Список відкладених книг ---");
+        var reservations = db.ReservedBooks
+            .Include(r => r.Book)
+            .OrderByDescending(r => r.ReservedDate)
+            .ToList();
+
+        if (reservations.Count == 0)
+        {
+            Console.WriteLine("Наразі немає відкладених книг.");
+            return;
+        }
+
+        foreach (var r in reservations)
+        {
+            string status = r.IsClaimed ? "Забрано" : "Очікує покупця";
+            Console.WriteLine($"Бронь #{r.Id}: \"{r.Book.Title}\" ({r.Quantity} шт.)");
+            Console.WriteLine($"  Покупець: {r.CustomerName} (тел. {r.CustomerPhone})");
+            Console.WriteLine($"  Дата:     {r.ReservedDate:yyyy-MM-dd HH:mm} | Статус: {status}");
+            Console.WriteLine(new string('-', 55));
+        }
+    }
+
+    private static void ShowNewArrivals(BookstoreDbContext db)
+    {
+        Console.WriteLine("--- Список новинок книгарні ---");
+        var news = db.Books
+            .Include(b => b.Author)
+            .Include(b => b.Publisher)
+            .Include(b => b.Genre)
+            .Include(b => b.Promotion)
+            .OrderByDescending(b => b.PublishYear)
+            .ThenByDescending(b => b.Id)
+            .Take(10)
+            .ToList();
+
+        foreach (var b in news)
+        {
+            Console.WriteLine($"• \"{b.Title}\" ({b.PublishYear} р.) - {b.Author.FullName} [{b.Genre.Name}] | Ціна: {b.CurrentPrice:N2} грн");
+        }
+    }
+
+    private static void ShowPopularityStatistics(BookstoreDbContext db)
+    {
+        Console.WriteLine("--- Аналітика та популярність ---");
+        Console.WriteLine("Оберіть часовий період:");
+        Console.WriteLine("1. За сьогодні (День)");
+        Console.WriteLine("2. За останній тиждень");
+        Console.WriteLine("3. За останній місяць");
+        Console.WriteLine("4. За останній рік");
+        Console.Write("Ваш вибір: ");
+        string periodChoice = Console.ReadLine()?.Trim() ?? "2";
+
+        DateTime fromDate = periodChoice switch
+        {
+            "1" => DateTime.Now.Date,
+            "2" => DateTime.Now.AddDays(-7),
+            "3" => DateTime.Now.AddDays(-30),
+            "4" => DateTime.Now.AddDays(-365),
+            _ => DateTime.Now.AddDays(-7)
+        };
+
+        var salesQuery = db.Sales
+            .Include(s => s.Book)
+            .ThenInclude(b => b.Author)
+            .Include(s => s.Book)
+            .ThenInclude(b => b.Genre)
+            .Where(s => s.SaleDate >= fromDate);
+
+        var topBooks = salesQuery
+            .GroupBy(s => s.Book.Title)
+            .Select(g => new { Title = g.Key, TotalSold = g.Sum(x => x.Quantity), Revenue = g.Sum(x => x.TotalAmount) })
+            .OrderByDescending(x => x.TotalSold)
+            .Take(5)
+            .ToList();
+
+        Console.WriteLine($"\n--- Найпопулярніші книги (з {fromDate:yyyy-MM-dd}) ---");
+        if (topBooks.Count == 0)
+        {
+            Console.WriteLine("За цей період продажів ще не було.");
+        }
+        else
+        {
+            int rank = 1;
+            foreach (var b in topBooks)
+            {
+                Console.WriteLine($"{rank++}. \"{b.Title}\" — продано: {b.TotalSold} прим. (на суму {b.Revenue:N2} грн)");
+            }
+        }
+
+        var topAuthors = salesQuery
+            .GroupBy(s => s.Book.Author.FullName)
+            .Select(g => new { Author = g.Key, TotalSold = g.Sum(x => x.Quantity) })
+            .OrderByDescending(x => x.TotalSold)
+            .Take(5)
+            .ToList();
+
+        Console.WriteLine($"\n--- Найпопулярніші автори ---");
+        int aRank = 1;
+        foreach (var a in topAuthors)
+        {
+            Console.WriteLine($"{aRank++}. {a.Author} — продано книг: {a.TotalSold} шт.");
+        }
+
+        var topGenres = salesQuery
+            .GroupBy(s => s.Book.Genre.Name)
+            .Select(g => new { Genre = g.Key, TotalSold = g.Sum(x => x.Quantity) })
+            .OrderByDescending(x => x.TotalSold)
+            .Take(5)
+            .ToList();
+
+        Console.WriteLine($"\n--- Найпопулярніші жанри ---");
+        int gRank = 1;
+        foreach (var g in topGenres)
+        {
+            Console.WriteLine($"{gRank++}. {g.Genre} — продано книг: {g.TotalSold} шт.");
+        }
+    }
+
+    private static Book? SelectBook(BookstoreDbContext db)
+    {
+        var books = db.Books.ToList();
+        Console.WriteLine("Список доступних книг:");
+        foreach (var b in books)
+        {
+            Console.WriteLine($"[{b.Id}] \"{b.Title}\" ({b.Quantity} шт.)");
+        }
+        Console.Write("Введіть ID книги: ");
+        if (int.TryParse(Console.ReadLine(), out int id))
+        {
+            return db.Books
+                .Include(b => b.Author)
+                .Include(b => b.Publisher)
+                .Include(b => b.Genre)
+                .Include(b => b.PreviousBook)
+                .Include(b => b.Promotion)
+                .FirstOrDefault(b => b.Id == id);
+        }
+        Console.WriteLine("Невірний ID.");
+        return null;
     }
 }
