@@ -1,11 +1,11 @@
 <Window x:Class="dz.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Копіювання директорій"
-        Height="620"
-        Width="820"
-        MinHeight="480"
-        MinWidth="650"
+        Title="Пошук слова у файлах (Практичний екзамен)"
+        Height="720"
+        Width="920"
+        MinHeight="550"
+        MinWidth="750"
         WindowStartupLocation="CenterScreen"
         Background="#F1F5F9"
         FontFamily="Segoe UI">
@@ -23,16 +23,18 @@
                 CornerRadius="10"
                 Padding="16"
                 Margin="0,0,0,16">
-            <StackPanel>
-                <TextBlock Text="Копіювання директорій"
-                           Foreground="White"
-                           FontSize="20"
-                           FontWeight="Bold"/>
-                <TextBlock Text="Асинхронне копіювання папок і файлів із детальним відображенням прогресу"
-                           Foreground="#94A3B8"
-                           FontSize="12"
-                           Margin="0,4,0,0"/>
-            </StackPanel>
+            <DockPanel LastChildFill="False">
+                <StackPanel DockPanel.Dock="Left">
+                    <TextBlock Text="Пошук слова у файлах директорії"
+                               Foreground="White"
+                               FontSize="20"
+                               FontWeight="Bold"/>
+                    <TextBlock Text="Асинхронний рекурсивний пошук по всіх піддиректоріях із прогресом та звітом"
+                               Foreground="#94A3B8"
+                               FontSize="12"
+                               Margin="0,4,0,0"/>
+                </StackPanel>
+            </DockPanel>
         </Border>
 
         <Border Grid.Row="1"
@@ -42,62 +44,124 @@
                 Margin="0,0,0,16"
                 BorderBrush="#E2E8F0"
                 BorderThickness="1">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="12"/>
-                    <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="130"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="100"/>
-                </Grid.ColumnDefinitions>
+            <StackPanel>
+                <Grid Margin="0,0,0,12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="120"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="100"/>
+                    </Grid.ColumnDefinitions>
 
-                <TextBlock Grid.Row="0" Grid.Column="0"
-                           Text="Вихідна папка:"
-                           VerticalAlignment="Center"
-                           FontWeight="SemiBold"
-                           FontSize="13"
-                           Foreground="#334155"/>
-                <TextBox Grid.Row="0" Grid.Column="1"
-                         x:Name="txtSourcePath"
-                         FontSize="13"
-                         Padding="8,6"
-                         VerticalContentAlignment="Center"
-                         Margin="0,0,10,0"/>
-                <Button Grid.Row="0" Grid.Column="2"
-                        x:Name="btnBrowseSource"
-                        Content="Огляд..."
-                        Click="BtnBrowseSource_Click"
-                        Padding="10,6"
-                        Background="#F8FAFC"
-                        BorderBrush="#CBD5E1"
-                        BorderThickness="1"
-                        Cursor="Hand"/>
+                    <TextBlock Grid.Column="0"
+                               Text="Директорія:"
+                               VerticalAlignment="Center"
+                               FontWeight="SemiBold"
+                               FontSize="13"
+                               Foreground="#334155"/>
+                    <TextBox Grid.Column="1"
+                             x:Name="txtDirectoryPath"
+                             FontSize="13"
+                             Padding="8,6"
+                             VerticalContentAlignment="Center"
+                             Margin="0,0,10,0"/>
+                    <Button Grid.Column="2"
+                            x:Name="btnBrowseDirectory"
+                            Content="Огляд..."
+                            Click="BtnBrowseDirectory_Click"
+                            Padding="10,6"
+                            Background="#F8FAFC"
+                            BorderBrush="#CBD5E1"
+                            BorderThickness="1"
+                            Cursor="Hand"/>
+                </Grid>
 
-                <TextBlock Grid.Row="2" Grid.Column="0"
-                           Text="Цільова папка:"
-                           VerticalAlignment="Center"
-                           FontWeight="SemiBold"
-                           FontSize="13"
-                           Foreground="#334155"/>
-                <TextBox Grid.Row="2" Grid.Column="1"
-                         x:Name="txtTargetPath"
-                         FontSize="13"
-                         Padding="8,6"
-                         VerticalContentAlignment="Center"
-                         Margin="0,0,10,0"/>
-                <Button Grid.Row="2" Grid.Column="2"
-                        x:Name="btnBrowseTarget"
-                        Content="Огляд..."
-                        Click="BtnBrowseTarget_Click"
-                        Padding="10,6"
-                        Background="#F8FAFC"
-                        BorderBrush="#CBD5E1"
-                        BorderThickness="1"
-                        Cursor="Hand"/>
-            </Grid>
+                <Grid Margin="0,0,0,14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="120"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.Column="0"
+                               Text="Шукане слово:"
+                               VerticalAlignment="Center"
+                               FontWeight="SemiBold"
+                               FontSize="13"
+                               Foreground="#334155"/>
+                    <TextBox Grid.Column="1"
+                             x:Name="txtSearchWord"
+                             FontSize="13"
+                             Padding="8,6"
+                             VerticalContentAlignment="Center"
+                             Margin="0,0,14,0"
+                             KeyDown="TxtSearchWord_KeyDown"/>
+
+                    <CheckBox Grid.Column="2"
+                              x:Name="chkMatchCase"
+                              Content="Враховувати регістр"
+                              VerticalAlignment="Center"
+                              Margin="0,0,14,0"/>
+
+                    <CheckBox Grid.Column="3"
+                              x:Name="chkOnlyMatches"
+                              Content="Лише файли зі збігами"
+                              IsChecked="True"
+                              VerticalAlignment="Center"/>
+                </Grid>
+
+                <DockPanel LastChildFill="False">
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+                        <Button x:Name="btnSearch"
+                                Content="Почати пошук"
+                                Click="BtnSearch_Click"
+                                Width="140"
+                                Height="36"
+                                FontWeight="Bold"
+                                FontSize="13"
+                                Background="#2563EB"
+                                Foreground="White"
+                                BorderThickness="0"
+                                Cursor="Hand"
+                                Margin="0,0,10,0"/>
+
+                        <Button x:Name="btnCancel"
+                                Content="Скасувати"
+                                Click="BtnCancel_Click"
+                                Width="110"
+                                Height="36"
+                                FontWeight="SemiBold"
+                                FontSize="13"
+                                Background="#DC2626"
+                                Foreground="White"
+                                BorderThickness="0"
+                                Cursor="Hand"
+                                IsEnabled="False"
+                                Margin="0,0,10,0"/>
+
+                        <Button x:Name="btnSaveReport"
+                                Content="Зберегти звіт у файл..."
+                                Click="BtnSaveReport_Click"
+                                Width="180"
+                                Height="36"
+                                FontWeight="SemiBold"
+                                FontSize="13"
+                                Background="#10B981"
+                                Foreground="White"
+                                BorderThickness="0"
+                                Cursor="Hand"
+                                IsEnabled="False"/>
+                    </StackPanel>
+
+                    <TextBlock x:Name="txtStatus"
+                               Text="Готово до пошуку"
+                               DockPanel.Dock="Right"
+                               VerticalAlignment="Center"
+                               FontWeight="SemiBold"
+                               FontSize="13"
+                               Foreground="#0F172A"/>
+                </DockPanel>
+            </StackPanel>
         </Border>
 
         <Border Grid.Row="2"
@@ -108,50 +172,13 @@
                 BorderBrush="#E2E8F0"
                 BorderThickness="1">
             <StackPanel>
-                <DockPanel LastChildFill="False" Margin="0,0,0,14">
-                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
-                        <Button x:Name="btnStart"
-                                Content="Старт"
-                                Click="BtnStart_Click"
-                                Width="120"
-                                Height="36"
-                                FontWeight="Bold"
-                                FontSize="14"
-                                Background="#16A34A"
-                                Foreground="White"
-                                BorderThickness="0"
-                                Cursor="Hand"
-                                Margin="0,0,10,0"/>
-                        <Button x:Name="btnCancel"
-                                Content="Скасувати"
-                                Click="BtnCancel_Click"
-                                Width="120"
-                                Height="36"
-                                FontWeight="SemiBold"
-                                FontSize="13"
-                                Background="#DC2626"
-                                Foreground="White"
-                                BorderThickness="0"
-                                Cursor="Hand"
-                                IsEnabled="False"/>
-                    </StackPanel>
-
-                    <TextBlock x:Name="txtStatus"
-                               Text="Готово до копіювання"
-                               DockPanel.Dock="Right"
-                               VerticalAlignment="Center"
-                               FontWeight="SemiBold"
-                               FontSize="13"
-                               Foreground="#0F172A"/>
-                </DockPanel>
-
                 <DockPanel LastChildFill="False" Margin="0,0,0,6">
                     <TextBlock x:Name="txtCurrentFile"
-                               Text="Файл: очікування..."
+                               Text="Поточний файл: очікування..."
                                FontSize="12"
                                Foreground="#64748B"
                                DockPanel.Dock="Left"
-                               MaxWidth="550"
+                               MaxWidth="650"
                                TextTrimming="CharacterEllipsis"/>
                     <TextBlock x:Name="txtPercentage"
                                Text="0%"
@@ -162,7 +189,7 @@
                 </DockPanel>
 
                 <ProgressBar x:Name="progressBar"
-                             Height="18"
+                             Height="16"
                              Minimum="0"
                              Maximum="100"
                              Value="0"
@@ -171,15 +198,16 @@
                              BorderThickness="0"/>
 
                 <DockPanel LastChildFill="False" Margin="0,8,0,0">
-                    <TextBlock x:Name="txtFilesCount"
-                               Text="Файли: 0 / 0"
+                    <TextBlock x:Name="txtFilesStats"
+                               Text="Оброблено файлів: 0 / 0"
                                FontSize="12"
                                Foreground="#475569"
                                DockPanel.Dock="Left"/>
-                    <TextBlock x:Name="txtBytesCount"
-                               Text="Розмір: 0 Б / 0 Б"
+                    <TextBlock x:Name="txtMatchesStats"
+                               Text="Знайдено файлів зі збігами: 0"
                                FontSize="12"
-                               Foreground="#475569"
+                               FontWeight="SemiBold"
+                               Foreground="#0F172A"
                                DockPanel.Dock="Right"/>
                 </DockPanel>
             </StackPanel>
@@ -191,37 +219,54 @@
                 Padding="16"
                 BorderBrush="#E2E8F0"
                 BorderThickness="1">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                </Grid.RowDefinitions>
+            <TabControl BorderThickness="0" Background="Transparent">
+                <TabItem Header="Звіт за форматом" FontWeight="SemiBold">
+                    <TextBox x:Name="txtReportView"
+                             IsReadOnly="True"
+                             VerticalScrollBarVisibility="Auto"
+                             HorizontalScrollBarVisibility="Auto"
+                             Background="#F8FAFC"
+                             BorderThickness="1"
+                             BorderBrush="#E2E8F0"
+                             FontFamily="Consolas"
+                             FontSize="13"
+                             Padding="12"
+                             Margin="0,8,0,0"/>
+                </TabItem>
 
-                <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,10">
-                    <TextBlock Text="Журнал операцій:"
-                               FontWeight="Bold"
-                               FontSize="13"
-                               Foreground="#1E293B"
-                               DockPanel.Dock="Left"/>
-                    <Button x:Name="btnClearLog"
-                            Content="Очистити"
-                            Click="BtnClearLog_Click"
-                            Padding="8,2"
-                            FontSize="11"
-                            Background="#F8FAFC"
-                            BorderBrush="#CBD5E1"
-                            BorderThickness="1"
-                            Cursor="Hand"
-                            DockPanel.Dock="Right"/>
-                </DockPanel>
-
-                <ListBox Grid.Row="1"
-                         x:Name="lstLog"
-                         BorderThickness="0"
-                         Background="#F8FAFC"
-                         FontFamily="Consolas"
-                         FontSize="12"/>
-            </Grid>
+                <TabItem Header="Таблиця знайдених файлів" FontWeight="SemiBold">
+                    <DataGrid x:Name="dgResults"
+                              AutoGenerateColumns="False"
+                              IsReadOnly="True"
+                              CanUserAddRows="False"
+                              CanUserDeleteRows="False"
+                              SelectionMode="Single"
+                              GridLinesVisibility="Horizontal"
+                              HeadersVisibility="Column"
+                              BorderThickness="1"
+                              BorderBrush="#E2E8F0"
+                              Background="Transparent"
+                              RowBackground="White"
+                              AlternatingRowBackground="#F8FAFC"
+                              Margin="0,8,0,0">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Назва файлу"
+                                                Binding="{Binding FileName}"
+                                                Width="2*"
+                                                FontWeight="SemiBold"/>
+                            <DataGridTextColumn Header="Кількість входжень"
+                                                Binding="{Binding OccurrencesCount}"
+                                                Width="140"/>
+                            <DataGridTextColumn Header="Розмір"
+                                                Binding="{Binding FormattedSize}"
+                                                Width="90"/>
+                            <DataGridTextColumn Header="Повний шлях"
+                                                Binding="{Binding FilePath}"
+                                                Width="3*"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </TabItem>
+            </TabControl>
         </Border>
     </Grid>
 </Window>

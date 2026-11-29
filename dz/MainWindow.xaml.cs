@@ -1,122 +1,107 @@
 using System.IO;
+using System.Text;
 using System.Windows;
+using System.Windows.Input;
 using Microsoft.Win32;
 
 namespace dz;
 
 public partial class MainWindow : Window
 {
-    private readonly DirectoryCopier _copier;
+    private readonly FileSearchService _searchService;
     private CancellationTokenSource? _cancellationTokenSource;
+    private List<SearchResultItem> _lastResults;
 
     public MainWindow()
     {
         InitializeComponent();
-        _copier = new DirectoryCopier();
+        _searchService = new FileSearchService();
+        _lastResults = new List<SearchResultItem>();
     }
 
-    private void BtnBrowseSource_Click(object sender, RoutedEventArgs e)
+    private void BtnBrowseDirectory_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFolderDialog
         {
-            Title = "Виберіть вихідну директорію"
+            Title = "Виберіть директорію для пошуку"
         };
 
         if (dialog.ShowDialog() == true)
         {
-            txtSourcePath.Text = dialog.FolderName;
+            txtDirectoryPath.Text = dialog.FolderName;
         }
     }
 
-    private void BtnBrowseTarget_Click(object sender, RoutedEventArgs e)
+    private async void BtnSearch_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFolderDialog
-        {
-            Title = "Виберіть директорію призначення"
-        };
+        string directoryPath = txtDirectoryPath.Text.Trim();
+        string searchWord = txtSearchWord.Text.Trim();
 
-        if (dialog.ShowDialog() == true)
+        if (string.IsNullOrWhiteSpace(directoryPath) || !Directory.Exists(directoryPath))
         {
-            txtTargetPath.Text = dialog.FolderName;
-        }
-    }
-
-    private async void BtnStart_Click(object sender, RoutedEventArgs e)
-    {
-        string sourceDir = txtSourcePath.Text.Trim();
-        string targetDir = txtTargetPath.Text.Trim();
-
-        if (string.IsNullOrWhiteSpace(sourceDir) || !Directory.Exists(sourceDir))
-        {
-            MessageBox.Show("Будь ласка, вкажіть існуючу вихідну директорію.", "Помилка", MessageBoxButton.OK, MessageBoxImage.Warning);
-            txtSourcePath.Focus();
+            MessageBox.Show("Будь ласка, вкажіть дійсну директорію для пошуку.", "Помилка", MessageBoxButton.OK, MessageBoxImage.Warning);
+            txtDirectoryPath.Focus();
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(targetDir))
+        if (string.IsNullOrWhiteSpace(searchWord))
         {
-            MessageBox.Show("Будь ласка, вкажіть директорію для копіювання.", "Помилка", MessageBoxButton.OK, MessageBoxImage.Warning);
-            txtTargetPath.Focus();
+            MessageBox.Show("Будь ласка, введіть слово для пошуку.", "Помилка", MessageBoxButton.OK, MessageBoxImage.Warning);
+            txtSearchWord.Focus();
             return;
         }
 
-        string fullSource = Path.GetFullPath(sourceDir);
-        string fullTarget = Path.GetFullPath(targetDir);
+        bool matchCase = chkMatchCase.IsChecked == true;
+        bool onlyMatches = chkOnlyMatches.IsChecked == true;
 
-        if (string.Equals(fullSource, fullTarget, StringComparison.OrdinalIgnoreCase))
-        {
-            MessageBox.Show("Цільова директорія не може збігатися з вихідною.", "Помилка", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
-
-        if (fullTarget.StartsWith(fullSource + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-        {
-            MessageBox.Show("Цільова директорія не може знаходитися всередині вихідної директорії.", "Помилка", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
-
-        btnStart.IsEnabled = false;
+        btnSearch.IsEnabled = false;
         btnCancel.IsEnabled = true;
-        btnBrowseSource.IsEnabled = false;
-        btnBrowseTarget.IsEnabled = false;
-        txtSourcePath.IsEnabled = false;
-        txtTargetPath.IsEnabled = false;
+        btnSaveReport.IsEnabled = false;
+        btnBrowseDirectory.IsEnabled = false;
+        txtDirectoryPath.IsEnabled = false;
+        txtSearchWord.IsEnabled = false;
 
         progressBar.Value = 0;
         txtPercentage.Text = "0%";
-        txtStatus.Text = "Копіювання...";
-
-        AddLog($"Старт копіювання: \"{fullSource}\" -> \"{fullTarget}\"");
+        txtStatus.Text = "Пошук...";
+        txtReportView.Text = "Виконується сканування файлів...";
+        dgResults.ItemsSource = null;
 
         _cancellationTokenSource = new CancellationTokenSource();
         var cancellationToken = _cancellationTokenSource.Token;
 
-        var progress = new Progress<CopyProgressInfo>(info =>
+        var progress = new Progress<SearchProgressInfo>(info =>
         {
             progressBar.Value = info.Percentage;
             txtPercentage.Text = $"{info.Percentage:0.#}%";
-            txtCurrentFile.Text = $"Файл: {info.CurrentFileName}";
-            txtFilesCount.Text = $"Файли: {info.CopiedFiles} / {info.TotalFiles}";
-            txtBytesCount.Text = $"Розмір: {FormatBytes(info.CopiedBytes)} / {FormatBytes(info.TotalBytes)}";
+            txtCurrentFile.Text = $"Поточний файл: {info.CurrentFileName}";
+            txtFilesStats.Text = $"Оброблено файлів: {info.ProcessedFiles} / {info.TotalFiles}";
+            txtMatchesStats.Text = $"Знайдено файлів зі збігами: {info.MatchesCount}";
         });
 
         try
         {
-            await _copier.CopyDirectoryAsync(fullSource, fullTarget, progress, cancellationToken);
-            txtStatus.Text = "Копіювання завершено успішно!";
-            AddLog("Копіювання завершено успішно.");
-            MessageBox.Show("Усі файли успішно скопійовано!", "Успіх", MessageBoxButton.OK, MessageBoxImage.Information);
+            _lastResults = await _searchService.SearchAsync(
+                directoryPath,
+                searchWord,
+                matchCase,
+                onlyMatches,
+                progress,
+                cancellationToken);
+
+            DisplayResults(searchWord, directoryPath);
+            txtStatus.Text = "Пошук завершено успішно";
+            btnSaveReport.IsEnabled = _lastResults.Count > 0;
         }
         catch (OperationCanceledException)
         {
-            txtStatus.Text = "Копіювання скасовано";
-            AddLog("Копіювання було скасовано користувачем.");
-            MessageBox.Show("Процес копіювання було зупинено користувачем.", "Скасовано", MessageBoxButton.OK, MessageBoxImage.Information);
+            txtStatus.Text = "Пошук скасовано";
+            txtReportView.Text = "Операцію пошуку було скасовано користувачем.";
         }
         catch (Exception ex)
         {
-            txtStatus.Text = "Помилка копіювання";
-            AddLog($"Помилка: {ex.Message}");
+            txtStatus.Text = "Помилка під час пошуку";
+            txtReportView.Text = $"Помилка: {ex.Message}";
             MessageBox.Show($"Виникла помилка: {ex.Message}", "Помилка", MessageBoxButton.OK, MessageBoxImage.Error);
         }
         finally
@@ -124,50 +109,88 @@ public partial class MainWindow : Window
             _cancellationTokenSource?.Dispose();
             _cancellationTokenSource = null;
 
-            btnStart.IsEnabled = true;
+            btnSearch.IsEnabled = true;
             btnCancel.IsEnabled = false;
-            btnBrowseSource.IsEnabled = true;
-            btnBrowseTarget.IsEnabled = true;
-            txtSourcePath.IsEnabled = true;
-            txtTargetPath.IsEnabled = true;
+            btnBrowseDirectory.IsEnabled = true;
+            txtDirectoryPath.IsEnabled = true;
+            txtSearchWord.IsEnabled = true;
         }
+    }
+
+    private void DisplayResults(string searchWord, string directoryPath)
+    {
+        dgResults.ItemsSource = _lastResults;
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"ЗВІТ ПОШУКУ СЛОВА: \"{searchWord}\"");
+        sb.AppendLine($"Директорія: {directoryPath}");
+        sb.AppendLine($"Дата та час: {DateTime.Now:dd.MM.yyyy HH:mm:ss}");
+        sb.AppendLine($"Всього знайдено файлів: {_lastResults.Count}");
+        sb.AppendLine(new string('=', 60));
+        sb.AppendLine();
+
+        if (_lastResults.Count == 0)
+        {
+            sb.AppendLine("Файлів зі збігами не знайдено.");
+        }
+        else
+        {
+            for (int i = 0; i < _lastResults.Count; i++)
+            {
+                var item = _lastResults[i];
+                sb.AppendLine($"Назва файлу: {item.FileName}");
+                sb.AppendLine($"Шлях до файлу: {item.FilePath}");
+                sb.AppendLine($"Кількість входження слова: {item.OccurrencesCount}");
+                sb.AppendLine(new string('-', 40));
+            }
+        }
+
+        txtReportView.Text = sb.ToString();
     }
 
     private void BtnCancel_Click(object sender, RoutedEventArgs e)
     {
         if (_cancellationTokenSource != null && !_cancellationTokenSource.IsCancellationRequested)
         {
-            txtStatus.Text = "Скасування операції...";
+            txtStatus.Text = "Скасування пошуку...";
             _cancellationTokenSource.Cancel();
         }
     }
 
-    private void BtnClearLog_Click(object sender, RoutedEventArgs e)
+    private async void BtnSaveReport_Click(object sender, RoutedEventArgs e)
     {
-        lstLog.Items.Clear();
-    }
-
-    private void AddLog(string message)
-    {
-        lstLog.Items.Add($"[{DateTime.Now:HH:mm:ss}] {message}");
-        if (lstLog.Items.Count > 0)
+        if (_lastResults.Count == 0 && string.IsNullOrWhiteSpace(txtReportView.Text))
         {
-            lstLog.ScrollIntoView(lstLog.Items[^1]);
+            MessageBox.Show("Немає даних для збереження.", "Повідомлення", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var saveDialog = new SaveFileDialog
+        {
+            Title = "Зберегти звіт у файл",
+            Filter = "Текстові файли (*.txt)|*.txt|Всі файли (*.*)|*.*",
+            FileName = $"SearchReport_{DateTime.Now:yyyyMMdd_HHmmss}.txt"
+        };
+
+        if (saveDialog.ShowDialog() == true)
+        {
+            try
+            {
+                await File.WriteAllTextAsync(saveDialog.FileName, txtReportView.Text, Encoding.UTF8);
+                MessageBox.Show("Звіт успішно збережено у файл!", "Успіх", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Помилка збереження файлу: {ex.Message}", "Помилка", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
         }
     }
 
-    private static string FormatBytes(long bytes)
+    private void TxtSearchWord_KeyDown(object sender, KeyEventArgs e)
     {
-        string[] suffixes = { "Б", "КБ", "МБ", "ГБ", "ТБ" };
-        int index = 0;
-        double size = bytes;
-
-        while (size >= 1024 && index < suffixes.Length - 1)
+        if (e.Key == Key.Enter)
         {
-            index++;
-            size /= 1024;
+            BtnSearch_Click(sender, e);
         }
-
-        return $"{size:0.##} {suffixes[index]}";
     }
 }
