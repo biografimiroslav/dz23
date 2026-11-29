@@ -1,196 +1,153 @@
-using System.IO;
-using System.Text;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
-using Microsoft.Win32;
+using System.Windows.Media;
 
 namespace dz;
 
 public partial class MainWindow : Window
 {
-    private readonly FileSearchService _searchService;
-    private CancellationTokenSource? _cancellationTokenSource;
-    private List<SearchResultItem> _lastResults;
+    private readonly ChatNetworkService _chatService;
+    private readonly ObservableCollection<ChatMessage> _messages;
+    private string _currentNickname = string.Empty;
 
     public MainWindow()
     {
         InitializeComponent();
-        _searchService = new FileSearchService();
-        _lastResults = new List<SearchResultItem>();
+        _chatService = new ChatNetworkService();
+        _messages = new ObservableCollection<ChatMessage>();
+        lstMessages.ItemsSource = _messages;
+
+        _chatService.MessageReceived += OnMessageReceived;
     }
 
-    private void BtnBrowseDirectory_Click(object sender, RoutedEventArgs e)
+    private async void BtnJoinChat_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFolderDialog
-        {
-            Title = "Виберіть директорію для пошуку"
-        };
+        string nickname = txtNickname.Text.Trim();
 
-        if (dialog.ShowDialog() == true)
+        if (string.IsNullOrWhiteSpace(nickname))
         {
-            txtDirectoryPath.Text = dialog.FolderName;
-        }
-    }
-
-    private async void BtnSearch_Click(object sender, RoutedEventArgs e)
-    {
-        string directoryPath = txtDirectoryPath.Text.Trim();
-        string searchWord = txtSearchWord.Text.Trim();
-
-        if (string.IsNullOrWhiteSpace(directoryPath) || !Directory.Exists(directoryPath))
-        {
-            MessageBox.Show("Будь ласка, вкажіть дійсну директорію для пошуку.", "Помилка", MessageBoxButton.OK, MessageBoxImage.Warning);
-            txtDirectoryPath.Focus();
+            txtNicknameError.Visibility = Visibility.Visible;
+            txtNickname.BorderBrush = Brushes.Red;
+            txtNickname.Focus();
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(searchWord))
-        {
-            MessageBox.Show("Будь ласка, введіть слово для пошуку.", "Помилка", MessageBoxButton.OK, MessageBoxImage.Warning);
-            txtSearchWord.Focus();
-            return;
-        }
+        txtNicknameError.Visibility = Visibility.Collapsed;
+        txtNickname.BorderBrush = new SolidColorBrush(Color.FromRgb(203, 213, 225));
+        _currentNickname = nickname;
 
-        bool matchCase = chkMatchCase.IsChecked == true;
-        bool onlyMatches = chkOnlyMatches.IsChecked == true;
+        txtUserHeader.Text = _currentNickname;
+        txtAvatarLetter.Text = _currentNickname.Length > 0 ? _currentNickname[0].ToString().ToUpper() : "U";
 
-        btnSearch.IsEnabled = false;
-        btnCancel.IsEnabled = true;
-        btnSaveReport.IsEnabled = false;
-        btnBrowseDirectory.IsEnabled = false;
-        txtDirectoryPath.IsEnabled = false;
-        txtSearchWord.IsEnabled = false;
-
-        progressBar.Value = 0;
-        txtPercentage.Text = "0%";
-        txtStatus.Text = "Пошук...";
-        txtReportView.Text = "Виконується сканування файлів...";
-        dgResults.ItemsSource = null;
-
-        _cancellationTokenSource = new CancellationTokenSource();
-        var cancellationToken = _cancellationTokenSource.Token;
-
-        var progress = new Progress<SearchProgressInfo>(info =>
-        {
-            progressBar.Value = info.Percentage;
-            txtPercentage.Text = $"{info.Percentage:0.#}%";
-            txtCurrentFile.Text = $"Поточний файл: {info.CurrentFileName}";
-            txtFilesStats.Text = $"Оброблено файлів: {info.ProcessedFiles} / {info.TotalFiles}";
-            txtMatchesStats.Text = $"Знайдено файлів зі збігами: {info.MatchesCount}";
-        });
+        _messages.Clear();
 
         try
         {
-            _lastResults = await _searchService.SearchAsync(
-                directoryPath,
-                searchWord,
-                matchCase,
-                onlyMatches,
-                progress,
-                cancellationToken);
+            await _chatService.StartAsync(_currentNickname);
 
-            DisplayResults(searchWord, directoryPath);
-            txtStatus.Text = "Пошук завершено успішно";
-            btnSaveReport.IsEnabled = _lastResults.Count > 0;
-        }
-        catch (OperationCanceledException)
-        {
-            txtStatus.Text = "Пошук скасовано";
-            txtReportView.Text = "Операцію пошуку було скасовано користувачем.";
+            loginPanel.Visibility = Visibility.Collapsed;
+            chatPanel.Visibility = Visibility.Visible;
+            txtMessageInput.Focus();
         }
         catch (Exception ex)
         {
-            txtStatus.Text = "Помилка під час пошуку";
-            txtReportView.Text = $"Помилка: {ex.Message}";
-            MessageBox.Show($"Виникла помилка: {ex.Message}", "Помилка", MessageBoxButton.OK, MessageBoxImage.Error);
-        }
-        finally
-        {
-            _cancellationTokenSource?.Dispose();
-            _cancellationTokenSource = null;
-
-            btnSearch.IsEnabled = true;
-            btnCancel.IsEnabled = false;
-            btnBrowseDirectory.IsEnabled = true;
-            txtDirectoryPath.IsEnabled = true;
-            txtSearchWord.IsEnabled = true;
+            MessageBox.Show($"Не вдалося приєднатися до чату: {ex.Message}", "Помилка мережі", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
-    private void DisplayResults(string searchWord, string directoryPath)
+    private async void BtnSendMessage_Click(object sender, RoutedEventArgs e)
     {
-        dgResults.ItemsSource = _lastResults;
+        string text = txtMessageInput.Text.Trim();
 
-        var sb = new StringBuilder();
-        sb.AppendLine($"ЗВІТ ПОШУКУ СЛОВА: \"{searchWord}\"");
-        sb.AppendLine($"Директорія: {directoryPath}");
-        sb.AppendLine($"Дата та час: {DateTime.Now:dd.MM.yyyy HH:mm:ss}");
-        sb.AppendLine($"Всього знайдено файлів: {_lastResults.Count}");
-        sb.AppendLine(new string('=', 60));
-        sb.AppendLine();
-
-        if (_lastResults.Count == 0)
+        if (string.IsNullOrWhiteSpace(text))
         {
-            sb.AppendLine("Файлів зі збігами не знайдено.");
-        }
-        else
-        {
-            for (int i = 0; i < _lastResults.Count; i++)
-            {
-                var item = _lastResults[i];
-                sb.AppendLine($"Назва файлу: {item.FileName}");
-                sb.AppendLine($"Шлях до файлу: {item.FilePath}");
-                sb.AppendLine($"Кількість входження слова: {item.OccurrencesCount}");
-                sb.AppendLine(new string('-', 40));
-            }
-        }
-
-        txtReportView.Text = sb.ToString();
-    }
-
-    private void BtnCancel_Click(object sender, RoutedEventArgs e)
-    {
-        if (_cancellationTokenSource != null && !_cancellationTokenSource.IsCancellationRequested)
-        {
-            txtStatus.Text = "Скасування пошуку...";
-            _cancellationTokenSource.Cancel();
-        }
-    }
-
-    private async void BtnSaveReport_Click(object sender, RoutedEventArgs e)
-    {
-        if (_lastResults.Count == 0 && string.IsNullOrWhiteSpace(txtReportView.Text))
-        {
-            MessageBox.Show("Немає даних для збереження.", "Повідомлення", MessageBoxButton.OK, MessageBoxImage.Information);
+            txtMessageWarning.Visibility = Visibility.Visible;
+            txtMessageInput.BorderBrush = Brushes.Red;
+            txtMessageInput.Focus();
             return;
         }
 
-        var saveDialog = new SaveFileDialog
-        {
-            Title = "Зберегти звіт у файл",
-            Filter = "Текстові файли (*.txt)|*.txt|Всі файли (*.*)|*.*",
-            FileName = $"SearchReport_{DateTime.Now:yyyyMMdd_HHmmss}.txt"
-        };
+        txtMessageWarning.Visibility = Visibility.Collapsed;
+        txtMessageInput.BorderBrush = new SolidColorBrush(Color.FromRgb(203, 213, 225));
+        txtMessageInput.Clear();
 
-        if (saveDialog.ShowDialog() == true)
+        try
         {
-            try
-            {
-                await File.WriteAllTextAsync(saveDialog.FileName, txtReportView.Text, Encoding.UTF8);
-                MessageBox.Show("Звіт успішно збережено у файл!", "Успіх", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Помилка збереження файлу: {ex.Message}", "Помилка", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
+            await _chatService.SendUserMessageAsync(text);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Помилка відправки: {ex.Message}", "Помилка", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
-    private void TxtSearchWord_KeyDown(object sender, KeyEventArgs e)
+    private async void BtnLeaveChat_Click(object sender, RoutedEventArgs e)
+    {
+        var result = MessageBox.Show("Ви дійсно бажаєте вийти з чату?", "Підтвердження виходу", MessageBoxButton.YesNo, MessageBoxImage.Question);
+
+        if (result != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        await _chatService.StopAsync();
+
+        chatPanel.Visibility = Visibility.Collapsed;
+        loginPanel.Visibility = Visibility.Visible;
+        txtMessageWarning.Visibility = Visibility.Collapsed;
+        txtMessageInput.Clear();
+        _messages.Clear();
+        txtNickname.Focus();
+    }
+
+    private void OnMessageReceived(ChatMessage message)
+    {
+        Dispatcher.Invoke(() =>
+        {
+            _messages.Add(message);
+            messagesScrollViewer.ScrollToEnd();
+        });
+    }
+
+    private void TxtNickname_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter)
         {
-            BtnSearch_Click(sender, e);
+            BtnJoinChat_Click(sender, e);
         }
+    }
+
+    private void TxtNickname_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!string.IsNullOrWhiteSpace(txtNickname.Text))
+        {
+            txtNicknameError.Visibility = Visibility.Collapsed;
+            txtNickname.BorderBrush = new SolidColorBrush(Color.FromRgb(203, 213, 225));
+        }
+    }
+
+    private void TxtMessageInput_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            BtnSendMessage_Click(sender, e);
+        }
+    }
+
+    private void TxtMessageInput_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!string.IsNullOrWhiteSpace(txtMessageInput.Text))
+        {
+            txtMessageWarning.Visibility = Visibility.Collapsed;
+            txtMessageInput.BorderBrush = new SolidColorBrush(Color.FromRgb(203, 213, 225));
+        }
+    }
+
+    private async void Window_Closing(object sender, CancelEventArgs e)
+    {
+        await _chatService.StopAsync();
     }
 }
