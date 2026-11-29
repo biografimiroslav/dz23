@@ -4,43 +4,105 @@ namespace dz;
 
 public static class DbInitializer
 {
-    public static void Initialize(GymDbContext context)
+    public static void Initialize(GamesDbContext context)
     {
-        context.Database.EnsureCreated();
+        context.Database.Migrate();
 
-        var gym1 = context.Gyms.Include(g => g.Members).FirstOrDefault(g => g.Id == 1);
-        var gym2 = context.Gyms.Include(g => g.Members).FirstOrDefault(g => g.Id == 2);
-        var gym3 = context.Gyms.Include(g => g.Members).FirstOrDefault(g => g.Id == 3);
-
-        var member1 = context.Members.FirstOrDefault(m => m.Id == 1);
-        var member2 = context.Members.FirstOrDefault(m => m.Id == 2);
-        var member3 = context.Members.FirstOrDefault(m => m.Id == 3);
-
-        if (gym1 != null && member1 != null && !gym1.Members.Contains(member1))
+        if (context.Countries.Any())
         {
-            gym1.Members.Add(member1);
+            return;
         }
 
-        if (gym1 != null && member2 != null && !gym1.Members.Contains(member2))
-        {
-            gym1.Members.Add(member2);
-        }
+        var ukraine = new Country { Name = "Україна" };
+        var usa = new Country { Name = "США" };
+        var poland = new Country { Name = "Польща" };
+        context.Countries.AddRange(ukraine, usa, poland);
+        context.SaveChanges();
 
-        if (gym2 != null && member2 != null && !gym2.Members.Contains(member2))
-        {
-            gym2.Members.Add(member2);
-        }
+        var kyiv = new City { Name = "Київ", Country = ukraine };
+        var lviv = new City { Name = "Львів", Country = ukraine };
+        var warsaw = new City { Name = "Варшава", Country = poland };
+        var seattle = new City { Name = "Сіетл", Country = usa };
+        context.Cities.AddRange(kyiv, lviv, warsaw, seattle);
+        context.SaveChanges();
 
-        if (gym2 != null && member3 != null && !gym2.Members.Contains(member3))
+        var gsc = new Studio
         {
-            gym2.Members.Add(member3);
-        }
+            Name = "GSC Game World",
+            FoundationYear = 1995,
+            Country = ukraine
+        };
 
-        if (gym3 != null && member1 != null && !gym3.Members.Contains(member1))
+        var valve = new Studio
         {
-            gym3.Members.Add(member1);
-        }
+            Name = "Valve Corporation",
+            FoundationYear = 1996,
+            Country = usa
+        };
 
+        var cdpr = new Studio
+        {
+            Name = "CD Projekt RED",
+            FoundationYear = 2002,
+            Country = poland
+        };
+
+        context.Studios.AddRange(gsc, valve, cdpr);
+        context.SaveChanges();
+
+        var b1 = new StudioBranch { Studio = gsc, City = kyiv, Address = "вул. Ділова, 5" };
+        var b2 = new StudioBranch { Studio = cdpr, City = warsaw, Address = "Jagiellonska 74" };
+        var b3 = new StudioBranch { Studio = cdpr, City = lviv, Address = "вул. Героїв УПА, 73" };
+        var b4 = new StudioBranch { Studio = valve, City = seattle, Address = "Bellevue, NE 4th St" };
+        context.StudioBranches.AddRange(b1, b2, b3, b4);
+        context.SaveChanges();
+
+        var game1 = new Game
+        {
+            Title = "S.T.A.L.K.E.R. 2: Heart of Chornobyl",
+            Genre = "Action / Survival Horror / FPS",
+            ReleaseYear = 2024,
+            GameMode = "Single-player",
+            Studio = gsc
+        };
+
+        var game2 = new Game
+        {
+            Title = "Cossacks 3",
+            Genre = "RTS",
+            ReleaseYear = 2016,
+            GameMode = "Single-player / Multiplayer",
+            Studio = gsc
+        };
+
+        var game3 = new Game
+        {
+            Title = "Half-Life: Alyx",
+            Genre = "VR FPS",
+            ReleaseYear = 2020,
+            GameMode = "Single-player",
+            Studio = valve
+        };
+
+        var game4 = new Game
+        {
+            Title = "The Witcher 3: Wild Hunt",
+            Genre = "Action RPG",
+            ReleaseYear = 2015,
+            GameMode = "Single-player",
+            Studio = cdpr
+        };
+
+        var game5 = new Game
+        {
+            Title = "Cyberpunk 2077",
+            Genre = "Action RPG / Sci-Fi",
+            ReleaseYear = 2020,
+            GameMode = "Single-player",
+            Studio = cdpr
+        };
+
+        context.Games.AddRange(game1, game2, game3, game4, game5);
         context.SaveChanges();
     }
 }

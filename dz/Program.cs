@@ -10,24 +10,25 @@ internal class Program
         Console.OutputEncoding = Encoding.UTF8;
         Console.InputEncoding = Encoding.UTF8;
 
-        using var db = new GymDbContext();
+        using var db = new GamesDbContext();
         DbInitializer.Initialize(db);
 
         bool running = true;
         while (running)
         {
             Console.WriteLine("==========================================================");
-            Console.WriteLine("          СИСТЕМА УПРАВЛІННЯ СПОРТЗАЛОМ (FLUENT API)      ");
+            Console.WriteLine("          СИСТЕМА ОБЛІКУ ІГОР ТА СТУДІЙ (EF CORE MIGRATIONS)");
             Console.WriteLine("==========================================================");
-            Console.WriteLine("1. Переглянути зали та тренерів (One-to-Many)");
-            Console.WriteLine("2. Переглянути клієнтів та абонементи (One-to-One)");
-            Console.WriteLine("3. Переглянути розклад персональних занять");
-            Console.WriteLine("4. Переглянути відвідувачів по залах (Many-to-Many)");
-            Console.WriteLine("5. Зареєструвати нового члена клубу з карткою");
-            Console.WriteLine("6. Записати клієнта на тренування");
+            Console.WriteLine("1. Показати список ігор та їх студій");
+            Console.WriteLine("2. Показати студії, їх країни та філії у містах");
+            Console.WriteLine("3. Додати нову студію (з перевіркою на існування)");
+            Console.WriteLine("4. Редагувати дані існуючої студії");
+            Console.WriteLine("5. Видалити студію (пошук за назвою з підтвердженням)");
+            Console.WriteLine("6. Додати нову філію студії");
+            Console.WriteLine("7. Додати нову гру");
             Console.WriteLine("0. Вихід");
             Console.WriteLine("==========================================================");
-            Console.Write("Оберіть пункт меню: ");
+            Console.Write("Оберіть дію: ");
 
             string choice = Console.ReadLine()?.Trim() ?? "";
             Console.WriteLine();
@@ -35,22 +36,25 @@ internal class Program
             switch (choice)
             {
                 case "1":
-                    ShowGymsAndTrainers(db);
+                    ShowGames(db);
                     break;
                 case "2":
-                    ShowMembersAndCards(db);
+                    ShowStudiosAndBranches(db);
                     break;
                 case "3":
-                    ShowTrainingSessions(db);
+                    AddNewStudio(db);
                     break;
                 case "4":
-                    ShowGymMembers(db);
+                    EditStudio(db);
                     break;
                 case "5":
-                    RegisterNewMember(db);
+                    DeleteStudioByName(db);
                     break;
                 case "6":
-                    BookTrainingSession(db);
+                    AddNewBranch(db);
+                    break;
+                case "7":
+                    AddNewGame(db);
                     break;
                 case "0":
                     running = false;
@@ -63,220 +67,324 @@ internal class Program
 
             if (running)
             {
-                Console.WriteLine("\nНатисніть Enter для продовження...");
+                Console.WriteLine("\nНатисніть Enter для повернення в меню...");
                 Console.ReadLine();
                 try { Console.Clear(); } catch { }
             }
         }
     }
 
-    private static void ShowGymsAndTrainers(GymDbContext db)
+    private static void ShowGames(GamesDbContext db)
     {
-        Console.WriteLine("--- Спортзали та їх тренерський склад (One-to-Many) ---");
-        var gyms = db.Gyms
-            .Include(g => g.Trainers)
+        Console.WriteLine("--- Каталог комп'ютерних ігор ---");
+        var games = db.Games
+            .Include(g => g.Studio)
+            .ThenInclude(s => s.Country)
+            .OrderBy(g => g.Title)
             .ToList();
 
-        foreach (var g in gyms)
+        foreach (var g in games)
         {
-            Console.WriteLine($"Зал #{g.Id}: '{g.Name}'");
-            Console.WriteLine($"  Адреса:  {g.Address}");
-            Console.WriteLine($"  Телефон: {g.Phone}");
-            Console.WriteLine($"  Тренери ({g.Trainers.Count}):");
+            Console.WriteLine($"Гра: \"{g.Title}\" ({g.ReleaseYear})");
+            Console.WriteLine($"  Жанр:     {g.Genre}");
+            Console.WriteLine($"  Режим:    {g.GameMode}");
+            Console.WriteLine($"  Студія:   {g.Studio.Name} ({g.Studio.Country.Name})");
+            Console.WriteLine(new string('-', 55));
+        }
+    }
 
-            if (g.Trainers.Count == 0)
+    private static void ShowStudiosAndBranches(GamesDbContext db)
+    {
+        Console.WriteLine("--- Ігрові студії, країни та філії у містах ---");
+        var studios = db.Studios
+            .Include(s => s.Country)
+            .Include(s => s.Branches)
+            .ThenInclude(b => b.City)
+            .Include(s => s.Games)
+            .ToList();
+
+        foreach (var s in studios)
+        {
+            Console.WriteLine($"Студія: {s.Name}");
+            Console.WriteLine($"  Країна штаб-квартири: {s.Country.Name}");
+            Console.WriteLine($"  Рік заснування:       {s.FoundationYear}");
+            Console.WriteLine($"  Кількість випущених ігор: {s.Games.Count}");
+            Console.WriteLine($"  Філії у містах ({s.Branches.Count}):");
+
+            if (s.Branches.Count == 0)
             {
-                Console.WriteLine("    (тренерів поки немає)");
+                Console.WriteLine("    (відомостей про додаткові філії немає)");
             }
             else
             {
-                foreach (var t in g.Trainers)
+                foreach (var b in s.Branches)
                 {
-                    Console.WriteLine($"    • {t.FirstName} {t.LastName} | {t.Specialization} | Ставка: {t.Salary:N2} грн");
+                    Console.WriteLine($"    • Місто: {b.City.Name} | Адреса: {b.Address}");
                 }
             }
             Console.WriteLine(new string('-', 55));
         }
     }
 
-    private static void ShowMembersAndCards(GymDbContext db)
+    private static void AddNewStudio(GamesDbContext db)
     {
-        Console.WriteLine("--- Клієнти клубу та їх абонементи (One-to-One) ---");
-        var members = db.Members
-            .Include(m => m.MembershipCard)
-            .ToList();
+        Console.WriteLine("--- Додавання нової студії ---");
+        Console.Write("Введіть назву студії: ");
+        string name = Console.ReadLine()?.Trim() ?? "";
 
-        foreach (var m in members)
+        if (string.IsNullOrWhiteSpace(name))
         {
-            Console.WriteLine($"Клієнт #{m.Id}: {m.FirstName} {m.LastName}");
-            Console.WriteLine($"  Email:   {m.Email}");
-            Console.WriteLine($"  Телефон: {m.Phone}");
-
-            if (m.MembershipCard != null)
-            {
-                Console.WriteLine($"  Картка:  {m.MembershipCard.CardNumber} [{m.MembershipCard.Type}]");
-                Console.WriteLine($"  Діє до:  {m.MembershipCard.ExpiryDate:yyyy-MM-dd} (Вартість: {m.MembershipCard.Price:N2} грн)");
-            }
-            else
-            {
-                Console.WriteLine("  Картка:  відсутня");
-            }
-            Console.WriteLine(new string('-', 55));
-        }
-    }
-
-    private static void ShowTrainingSessions(GymDbContext db)
-    {
-        Console.WriteLine("--- Заплановані тренування ---");
-        var sessions = db.TrainingSessions
-            .Include(s => s.Trainer)
-            .Include(s => s.Member)
-            .OrderBy(s => s.DateTime)
-            .ToList();
-
-        foreach (var s in sessions)
-        {
-            Console.WriteLine($"Заняття #{s.Id}: {s.Title}");
-            Console.WriteLine($"  Дата й час: {s.DateTime:yyyy-MM-dd HH:mm} ({s.DurationMinutes} хв)");
-            Console.WriteLine($"  Тренер:     {s.Trainer.FirstName} {s.Trainer.LastName}");
-            Console.WriteLine($"  Клієнт:     {s.Member.FirstName} {s.Member.LastName}");
-            Console.WriteLine($"  Вартість:   {s.Price:N2} грн");
-            Console.WriteLine(new string('-', 55));
-        }
-    }
-
-    private static void ShowGymMembers(GymDbContext db)
-    {
-        Console.WriteLine("--- Закріплення клієнтів за залами (Many-to-Many) ---");
-        var gyms = db.Gyms
-            .Include(g => g.Members)
-            .ToList();
-
-        foreach (var g in gyms)
-        {
-            Console.WriteLine($"Спортзал: {g.Name}");
-            Console.WriteLine($"Кількість постійних відвідувачів: {g.Members.Count}");
-
-            foreach (var m in g.Members)
-            {
-                Console.WriteLine($"  • {m.FirstName} {m.LastName} ({m.Email})");
-            }
-            Console.WriteLine(new string('-', 55));
-        }
-    }
-
-    private static void RegisterNewMember(GymDbContext db)
-    {
-        Console.WriteLine("--- Реєстрація нового клієнта та видача картки ---");
-        Console.Write("Ім'я: ");
-        string firstName = Console.ReadLine()?.Trim() ?? "";
-
-        Console.Write("Прізвище: ");
-        string lastName = Console.ReadLine()?.Trim() ?? "";
-
-        Console.Write("Email: ");
-        string email = Console.ReadLine()?.Trim() ?? "";
-
-        Console.Write("Телефон: ");
-        string phone = Console.ReadLine()?.Trim() ?? "";
-
-        if (string.IsNullOrWhiteSpace(firstName) || string.IsNullOrWhiteSpace(email))
-        {
-            Console.WriteLine("Помилка: ім'я та email обов'язкові!");
+            Console.WriteLine("Назва студії не може бути порожньою.");
             return;
         }
 
-        if (db.Members.Any(m => m.Email.ToLower() == email.ToLower()))
+        bool exists = db.Studios.Any(s => s.Name.ToLower() == name.ToLower());
+        if (exists)
         {
-            Console.WriteLine("Помилка: клієнт з таким email вже зареєстрований!");
+            Console.WriteLine($"\nУвага: студія з назвою '{name}' вже існує в базі даних!");
             return;
         }
 
-        Console.Write("Тип абонемента (Standard, Gold, VIP): ");
-        string cardType = Console.ReadLine()?.Trim() ?? "Standard";
-        decimal price = cardType.ToLower() switch
-        {
-            "vip" => 18000m,
-            "gold" => 12000m,
-            _ => 6500m
-        };
+        Console.Write("Введіть рік заснування: ");
+        int year = int.TryParse(Console.ReadLine(), out int y) ? y : DateTime.Now.Year;
 
-        string cardNum = $"CARD-{cardType.ToUpper()}-{DateTime.UtcNow.Ticks % 100000:D5}";
-
-        var member = new Member
+        var countries = db.Countries.ToList();
+        Console.WriteLine("\nОберіть країну студії:");
+        foreach (var c in countries)
         {
-            FirstName = firstName,
-            LastName = lastName,
-            Email = email,
-            Phone = phone,
-            MembershipCard = new MembershipCard
+            Console.WriteLine($"[{c.Id}] {c.Name}");
+        }
+        Console.Write("Введіть ID країни (або введіть 0 для створення нової): ");
+        int countryId = int.TryParse(Console.ReadLine(), out int cid) ? cid : 0;
+
+        Country? country = null;
+        if (countryId == 0 || !countries.Any(c => c.Id == countryId))
+        {
+            Console.Write("Введіть назву нової країни: ");
+            string newCountryName = Console.ReadLine()?.Trim() ?? "";
+            if (string.IsNullOrWhiteSpace(newCountryName))
             {
-                CardNumber = cardNum,
-                Type = cardType,
-                IssueDate = DateTime.Now,
-                ExpiryDate = DateTime.Now.AddYears(1),
-                Price = price
+                Console.WriteLine("Назва країни обов'язкова.");
+                return;
             }
-        };
-
-        var defaultGym = db.Gyms.FirstOrDefault();
-        if (defaultGym != null)
+            country = new Country { Name = newCountryName };
+            db.Countries.Add(country);
+            db.SaveChanges();
+        }
+        else
         {
-            member.Gyms.Add(defaultGym);
+            country = db.Countries.First(c => c.Id == countryId);
         }
 
-        db.Members.Add(member);
+        var studio = new Studio
+        {
+            Name = name,
+            FoundationYear = year,
+            Country = country
+        };
+
+        db.Studios.Add(studio);
         db.SaveChanges();
 
-        Console.WriteLine($"\nКлієнта '{firstName} {lastName}' успішно зареєстровано!");
-        Console.WriteLine($"Видано картку: {cardNum} ({cardType})");
+        Console.WriteLine($"\nСтудію '{name}' успішно додано до бази даних з ID {studio.Id}!");
     }
 
-    private static void BookTrainingSession(GymDbContext db)
+    private static void EditStudio(GamesDbContext db)
     {
-        Console.WriteLine("--- Запис на індивідуальне тренування ---");
-        var members = db.Members.ToList();
-        Console.WriteLine("Оберіть клієнта:");
-        foreach (var m in members)
+        Console.WriteLine("--- Редагування даних існуючої студії ---");
+        var studios = db.Studios.Include(s => s.Country).ToList();
+        foreach (var s in studios)
         {
-            Console.WriteLine($"[{m.Id}] {m.FirstName} {m.LastName}");
+            Console.WriteLine($"[{s.Id}] {s.Name} ({s.Country.Name}, {s.FoundationYear})");
         }
-        Console.Write("Введіть ID клієнта: ");
-        if (!int.TryParse(Console.ReadLine(), out int memberId) || !members.Any(m => m.Id == memberId))
+
+        Console.Write("\nВведіть ID студії для редагування: ");
+        if (!int.TryParse(Console.ReadLine(), out int studioId))
         {
-            Console.WriteLine("Невірний ID клієнта.");
+            Console.WriteLine("Невірний ID.");
             return;
         }
 
-        var trainers = db.Trainers.ToList();
-        Console.WriteLine("\nОберіть тренера:");
-        foreach (var t in trainers)
+        var studio = db.Studios.Include(s => s.Country).FirstOrDefault(s => s.Id == studioId);
+        if (studio == null)
         {
-            Console.WriteLine($"[{t.Id}] {t.FirstName} {t.LastName} ({t.Specialization})");
-        }
-        Console.Write("Введіть ID тренера: ");
-        if (!int.TryParse(Console.ReadLine(), out int trainerId) || !trainers.Any(t => t.Id == trainerId))
-        {
-            Console.WriteLine("Невірний ID тренера.");
+            Console.WriteLine("Студію з таким ID не знайдено.");
             return;
         }
 
-        Console.Write("Тема/назва заняття: ");
-        string title = Console.ReadLine()?.Trim() ?? "Загальне тренування";
+        Console.WriteLine($"\nРедагування студії '{studio.Name}'. Натисніть Enter, щоб залишити без змін.");
 
-        var session = new TrainingSession
+        Console.Write($"Нова назва [{studio.Name}]: ");
+        string newName = Console.ReadLine()?.Trim() ?? "";
+        if (!string.IsNullOrWhiteSpace(newName) && newName != studio.Name)
+        {
+            bool duplicate = db.Studios.Any(s => s.Id != studio.Id && s.Name.ToLower() == newName.ToLower());
+            if (duplicate)
+            {
+                Console.WriteLine($"Помилка: студія з назвою '{newName}' вже зареєстрована!");
+                return;
+            }
+            studio.Name = newName;
+        }
+
+        Console.Write($"Новий рік заснування [{studio.FoundationYear}]: ");
+        string yearInput = Console.ReadLine()?.Trim() ?? "";
+        if (int.TryParse(yearInput, out int newYear) && newYear > 1950 && newYear <= DateTime.Now.Year)
+        {
+            studio.FoundationYear = newYear;
+        }
+
+        Console.WriteLine($"Поточна країна: {studio.Country.Name}");
+        Console.Write("Бажаєте змінити країну? (т/н): ");
+        string changeCountry = Console.ReadLine()?.Trim().ToLower() ?? "";
+        if (changeCountry == "т" || changeCountry == "так" || changeCountry == "y")
+        {
+            var countries = db.Countries.ToList();
+            Console.WriteLine("Список країн:");
+            foreach (var c in countries)
+            {
+                Console.WriteLine($"[{c.Id}] {c.Name}");
+            }
+            Console.Write("Введіть ID країни: ");
+            if (int.TryParse(Console.ReadLine(), out int newCid) && countries.Any(c => c.Id == newCid))
+            {
+                studio.CountryId = newCid;
+            }
+        }
+
+        db.SaveChanges();
+        Console.WriteLine($"\nДані студії '{studio.Name}' успішно оновлено!");
+    }
+
+    private static void DeleteStudioByName(GamesDbContext db)
+    {
+        Console.WriteLine("--- Видалення студії за назвою ---");
+        Console.Write("Введіть назву студії для видалення: ");
+        string name = Console.ReadLine()?.Trim() ?? "";
+
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            Console.WriteLine("Назва не може бути порожньою.");
+            return;
+        }
+
+        var studio = db.Studios
+            .Include(s => s.Games)
+            .Include(s => s.Branches)
+            .FirstOrDefault(s => s.Name.ToLower() == name.ToLower());
+
+        if (studio == null)
+        {
+            Console.WriteLine($"Студію з назвою '{name}' не знайдено.");
+            return;
+        }
+
+        Console.WriteLine($"\nЗнайдено студію: '{studio.Name}' (ігор: {studio.Games.Count}, філій: {studio.Branches.Count}).");
+        Console.Write($"Ви дійсно бажаєте видалити студію '{studio.Name}' та всі пов'язані дані? (т/н): ");
+        string answer = Console.ReadLine()?.Trim().ToLower() ?? "";
+
+        if (answer == "т" || answer == "так" || answer == "y" || answer == "yes")
+        {
+            db.Studios.Remove(studio);
+            db.SaveChanges();
+            Console.WriteLine($"\nСтудію '{studio.Name}' успішно видалено!");
+        }
+        else
+        {
+            Console.WriteLine("\nВидалення скасовано користувачем.");
+        }
+    }
+
+    private static void AddNewBranch(GamesDbContext db)
+    {
+        Console.WriteLine("--- Додавання нової філії для студії ---");
+        var studios = db.Studios.ToList();
+        Console.WriteLine("Оберіть студію:");
+        foreach (var s in studios)
+        {
+            Console.WriteLine($"[{s.Id}] {s.Name}");
+        }
+        Console.Write("Введіть ID студії: ");
+        if (!int.TryParse(Console.ReadLine(), out int sId) || !studios.Any(s => s.Id == sId))
+        {
+            Console.WriteLine("Невірний ID студії.");
+            return;
+        }
+
+        var cities = db.Cities.Include(c => c.Country).ToList();
+        Console.WriteLine("\nОберіть місто:");
+        foreach (var c in cities)
+        {
+            Console.WriteLine($"[{c.Id}] {c.Name} ({c.Country.Name})");
+        }
+        Console.Write("Введіть ID міста: ");
+        if (!int.TryParse(Console.ReadLine(), out int cId) || !cities.Any(c => c.Id == cId))
+        {
+            Console.WriteLine("Невірний ID міста.");
+            return;
+        }
+
+        Console.Write("Введіть адресу філії: ");
+        string address = Console.ReadLine()?.Trim() ?? "";
+        if (string.IsNullOrWhiteSpace(address))
+        {
+            Console.WriteLine("Адреса обов'язкова.");
+            return;
+        }
+
+        var branch = new StudioBranch
+        {
+            StudioId = sId,
+            CityId = cId,
+            Address = address
+        };
+
+        db.StudioBranches.Add(branch);
+        db.SaveChanges();
+
+        Console.WriteLine("\nФілію успішно додано!");
+    }
+
+    private static void AddNewGame(GamesDbContext db)
+    {
+        Console.WriteLine("--- Додавання нової гри ---");
+        Console.Write("Введіть назву гри: ");
+        string title = Console.ReadLine()?.Trim() ?? "";
+
+        Console.Write("Введіть жанр: ");
+        string genre = Console.ReadLine()?.Trim() ?? "";
+
+        Console.Write("Введіть рік виходу: ");
+        int year = int.TryParse(Console.ReadLine(), out int y) ? y : DateTime.Now.Year;
+
+        Console.Write("Введіть режим гри (Single-player / Multiplayer): ");
+        string mode = Console.ReadLine()?.Trim() ?? "Single-player";
+
+        var studios = db.Studios.ToList();
+        Console.WriteLine("\nОберіть студію-розробника:");
+        foreach (var s in studios)
+        {
+            Console.WriteLine($"[{s.Id}] {s.Name}");
+        }
+        Console.Write("Введіть ID студії: ");
+        if (!int.TryParse(Console.ReadLine(), out int sId) || !studios.Any(s => s.Id == sId))
+        {
+            Console.WriteLine("Невірний ID студії.");
+            return;
+        }
+
+        var game = new Game
         {
             Title = title,
-            DateTime = DateTime.Now.AddDays(1).Date.AddHours(14),
-            DurationMinutes = 60,
-            Price = 500m,
-            TrainerId = trainerId,
-            MemberId = memberId
+            Genre = genre,
+            ReleaseYear = year,
+            GameMode = mode,
+            StudioId = sId
         };
 
-        db.TrainingSessions.Add(session);
+        db.Games.Add(game);
         db.SaveChanges();
 
-        Console.WriteLine($"\nЗаняття '{title}' успішно призначено на {session.DateTime:dd.MM.yyyy HH:mm}!");
+        Console.WriteLine($"\nГру \"{title}\" успішно додано!");
     }
 }
